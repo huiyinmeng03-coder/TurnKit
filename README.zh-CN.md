@@ -1,7 +1,7 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">回音工作室出品</p>
 <p align="center">Windows 版 Codex 本地会话管理 · 单条删除、批量删除与对话撤回</p>
-<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>下载 v0.6.5 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta"><strong>下载 v0.6.6 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
 
 **Windows x64 · GPL-3.0-only · 五种界面语言**
 
@@ -34,7 +34,7 @@
 
 ## 开始使用
 
-1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta)下载 **TurnKit-0.6.5-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
+1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta)下载 **TurnKit-0.6.6-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
 2. 从系统托盘完全退出 Codex，再双击 TurnKit。打开空闲的本地会话，核对预览后再确认。
 3. 点击 Windows 右下角的绿色 **T** 图标切换语言或打开备份目录。默认跟随 Windows，支持中文、英语、日语、韩语和西班牙语。
 

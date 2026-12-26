@@ -1,7 +1,7 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">by Huiyin · 回音工作室</p>
 <p align="center">Delete individual messages, batch delete or rewind turns in local Codex chats on Windows.</p>
-<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>Download v0.6.5 Beta</strong></a> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">Issues</a></p>
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta"><strong>Download v0.6.6 Beta</strong></a> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">Issues</a></p>
 
 **Windows x64 · GPL-3.0-only · Five interface languages**
 
@@ -34,7 +34,7 @@ Rewind and Trim after use the native history operation without a TurnKit backup.
 
 ## Run on Windows
 
-1. Download the unsigned **TurnKit-0.6.5-beta.exe** from [Releases](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta). Check its SHA-256 against the published checksum. Python is only needed to run from source.
+1. Download the unsigned **TurnKit-0.6.6-beta.exe** from [Releases](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta). Check its SHA-256 against the published checksum. Python is only needed to run from source.
 2. Quit Codex completely, including its system tray process. Open TurnKit to launch Codex.
 3. Open an idle local conversation. Check the selection preview before deleting. Do not edit the same chat from multiple windows.
 4. Use the teal **T** tray icon to change languages or open backups. Controls support English, Chinese, Japanese, Korean and Spanish. Some diagnostics use English or Chinese.
@@ -59,7 +59,7 @@ Requires the Windows chatgpt-desktop.exe app alias. Controls require a matching 
 Run the optional self-test in PowerShell from the download directory. It uses temporary records and a simulated page in headless Edge, independently of the real chat history.
 
 ~~~powershell
-.\TurnKit-0.6.5-beta.exe --check-windows
+.\TurnKit-0.6.6-beta.exe --check-windows
 ~~~
 
 ## Privacy and recovery
@@ -80,7 +80,7 @@ python test_safety.py
 python test_images.py
 python test_tray.py
 python test_ui.py
-python -m PyInstaller --onefile --windowed --name TurnKit-0.6.5-beta --icon turnkit.ico --add-data "turnkit.js;." --add-data "turnkit.ico;." --add-data "pywin32-LICENSE.txt;." start.py
+python -m PyInstaller --onefile --windowed --name TurnKit-0.6.6-beta --icon turnkit.ico --add-data "turnkit.js;." --add-data "turnkit.ico;." --add-data "pywin32-LICENSE.txt;." start.py
 ~~~
 
 ## License and credits
