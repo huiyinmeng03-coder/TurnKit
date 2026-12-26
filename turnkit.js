@@ -1,0 +1,516 @@
+(async()=>{
+ if(window.__turnKit)return 'installed';
+ const scripts=[...document.scripts].filter(s=>/^app:\/\/-\/assets\/[\w.-]+\.js$/.test(s.src));
+ let host;
+ for(const s of scripts.reverse()){
+   if(s.type!=='module'&&scripts.some(x=>x.type==='module'))continue;
+   try{
+     const cache=(await import(s.src)).__webpack_require__?.c;
+     if(!cache)continue;
+     for(const entry of Object.values(cache)){
+       const e=entry?.exports;
+       if(e&&Object.hasOwn(e,'appServices')&&e.appServices?.appServerManagers){host=e.appServices;break}
+     }
+     if(host)break;
+   }catch{}
+ }
+ if(!host)return 'waiting';
+ const lang=Math.max(0,['zh','en','ja','ko','es'].indexOf((document.documentElement.lang||navigator.language||'en').toLowerCase().split('-')[0])+1);
+ let index=lang?lang-1:1;
+ if(typeof initialLanguage==='string')index=['zh','en','ja','ko','es'].indexOf(initialLanguage);
+ if(index<0)index=1;
+ const translations=new Map([
+ [
+  "↶ 撤回本轮",
+  "↶ Rewind",
+  "↶ 巻き戻す",
+  "↶ 되돌리기",
+  "↶ Retroceder"
+ ],
+ [
+  "删除单条",
+  "Delete",
+  "削除",
+  "삭제",
+  "Eliminar"
+ ],
+ [
+  "✂ 删此后",
+  "✂ Trim after",
+  "✂ 以降を削除",
+  "✂ 이후 삭제",
+  "✂ Recortar"
+ ],
+ [
+  "多选",
+  "Select",
+  "複数選択",
+  "선택",
+  "Seleccionar"
+ ],
+ [
+  "✓ 已选",
+  "✓ Selected",
+  "✓ 選択中",
+  "✓ 선택됨",
+  "✓ Seleccionado"
+ ],
+ [
+  "取消多选",
+  "Clear selection",
+  "選択解除",
+  "선택 해제",
+  "Cancelar selección"
+ ],
+ [
+  "取消",
+  "Cancel",
+  "キャンセル",
+  "취소",
+  "Cancelar"
+ ],
+ [
+  "确认删除",
+  "Delete",
+  "削除する",
+  "삭제 확인",
+  "Confirmar"
+ ],
+ [
+  "删除中…",
+  "Deleting…",
+  "削除中…",
+  "삭제 중…",
+  "Eliminando…"
+ ],
+ [
+  "删除本轮及后续所有轮次",
+  "Delete this turn and all later turns",
+  "このターン以降を削除",
+  "현재 턴부터 모두 삭제",
+  "Eliminar desde este turno"
+ ],
+ [
+  "保留本轮，删除后续整轮",
+  "Keep this turn and remove later turns",
+  "次のターンから削除",
+  "다음 턴부터 삭제",
+  "Conservar este turno y eliminar los siguientes"
+ ],
+ [
+  "删除一条本地消息（含附图），保留后续轮次",
+  "Delete this message and its images only",
+  "このメッセージと添付画像のみ削除",
+  "이 메시지와 첨부 이미지만 삭제",
+  "Eliminar solo este mensaje y sus imágenes"
+ ],
+ [
+  "选择若干条，统一删除",
+  "Select multiple messages",
+  "複数のメッセージを選択",
+  "여러 메시지 선택",
+  "Seleccionar varios mensajes"
+ ],
+ [
+  "确认截断历史",
+  "Trim history?",
+  "履歴を削除しますか？",
+  "기록을 삭제할까요?",
+  "¿Recortar historial?"
+ ],
+ [
+  "不会撤销文件改动，无法通过此按钮恢复。",
+  "File changes remain. This action cannot be undone here.",
+  "ファイルの変更は残ります。元に戻せません。",
+  "파일 변경은 유지되며 되돌릴 수 없습니다.",
+  "Los archivos no cambian. Esta acción no se puede deshacer."
+ ],
+ [
+  "保留这一整轮，删除之后的",
+  "Keep this turn. Delete later turns: ",
+  "次のターン以降を削除：",
+  "다음 턴부터 삭제: ",
+  "Turnos posteriores que se eliminarán: "
+ ],
+ [
+  "从这一轮开始删除，共",
+  "Delete from this turn, including it. Turns: ",
+  "このターンから削除：",
+  "현재 턴부터 삭제: ",
+  "Turnos que se eliminarán desde este: "
+ ],
+ [
+  "删除所选 ",
+  "Delete selected · ",
+  "選択削除 · ",
+  "선택 삭제 · ",
+  "Eliminar selección · "
+ ],
+ [
+  "删除 ",
+  "Delete · ",
+  "削除 · ",
+  "삭제 · ",
+  "Eliminar · "
+ ],
+ [
+  "你",
+  "You",
+  "あなた",
+  "사용자",
+  "Tú"
+ ],
+ [
+  "助手",
+  "Assistant",
+  "アシスタント",
+  "도우미",
+  "Asistente"
+ ],
+ [
+  "附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。",
+  "Attached images leave the chat. Original files, backups and quotes remain. The chat will briefly be archived and restored.",
+  "添付画像も削除します。元ファイル、バックアップ、引用は残ります。一時的にアーカイブして復元します。",
+  "첨부 이미지도 삭제됩니다. 원본, 백업과 인용은 남습니다. 대화를 잠시 보관한 뒤 복원합니다.",
+  "Se quitan los adjuntos. Se conservan originales, copias y citas. El chat se archivará y restaurará brevemente."
+ ],
+ [
+  "TurnKit 0.6.2 β 已加载 · 仅支持本地会话",
+  "TurnKit 0.6.2 β · Local chats only",
+  "TurnKit 0.6.2 β · ローカルのみ",
+  "TurnKit 0.6.2 β · 로컬 전용",
+  "TurnKit 0.6.2 β · Solo chats locales"
+ ]
+].map(row=>[row[0],row]));
+ const L=k=>translations.get(k)?.[index]??k;
+ let pending;
+ const ask=(op,x,token)=>new Promise((resolve,reject)=>{
+  if(pending)return reject(Error('有操作正在处理'));
+  const seq=crypto.randomUUID();
+  pending={seq,q:{op,x,token,seq},resolve,reject};
+  setTimeout(()=>{if(pending?.seq===seq){pending=null;reject(Error('与启动器通信超时，请核对聊天'))}},180000)
+ });
+ let localIds=new Set();
+ const candidates=new Set();
+ window.__turnKit={
+  allow(ids){
+   const next=new Set(ids);
+   if(next.size===localIds.size&&ids.every(id=>localIds.has(id)))return;
+   localIds=next;
+   for(const [el,bar] of bars)if(!localIds.has(identify(el)?.id)){bar.remove();bars.delete(el)}
+   for(const [key,x] of picked)if(!localIds.has(x.id))picked.delete(key);
+   scan();renderTray()
+  },
+  sync(code,stop){
+   if(stop&&!busy&&!pending){
+    observer.disconnect();clearTimeout(timer);
+    for(const bar of bars.values())bar.remove();
+    bars.clear();picked.clear();tray?.remove();style.remove();document.querySelector('.tk-msg')?.remove();
+    delete window.__turnKit;return {stopped:true}
+   }
+   const next=['zh','en','ja','ko','es'].indexOf(code);
+   if(!busy&&!pending&&next>=0&&next!==index){
+    index=next;
+    for(const b of bars.values())b.remove();
+    bars.clear();scan();renderTray();
+    document.querySelector('.tk-msg')?.remove()
+   }
+   return {alive:true,ids:[...candidates].slice(0,10),busy:busy||!!pending,request:this.poll()}
+  },
+  poll(){if(!pending?.q)return null;const q=pending.q;pending.q=null;return q},
+  reply(seq,r){if(seq!==pending?.seq)return;const p=pending;pending=null;r.error?p.reject(Error(r.error)):p.resolve(r)}
+ };
+ const picked=new Map();
+ let tray;
+ function renderTray(){
+  for(const b of bars.values()){
+   const btn=b.lastElementChild,on=picked.has(b.dataset.tk);
+   if(btn){btn.textContent=on?L('✓ 已选'):L('多选');btn.setAttribute('aria-pressed',String(on))}
+  }
+  tray?.remove();
+  if(!picked.size)return;
+  tray=document.createElement('div');tray.className='tk-bar tk-tray';
+  for(const [title,action] of [[L('取消多选'),()=>{picked.clear();renderTray()}],[L('删除所选 ')+picked.size+(index===0?' 条':''),()=>{
+   const pair=[...bars].find(([el,b])=>picked.has(b.dataset.tk)&&el.isConnected);
+   if(!pair)return show('请回到已选消息附近操作');
+   cut(pair[0],picked.get(pair[1].dataset.tk),'batch')
+  }]]){
+   const btn=document.createElement('button');btn.textContent=title;btn.onclick=e=>{if(e.isTrusted&&!busy)action()};tray.append(btn)
+  }
+  document.body.append(tray)
+ }
+ function select(x){
+  if(busy)return;
+  if(picked.has(x.key))picked.delete(x.key);
+  else{
+   if(picked.size&&picked.values().next().value.id!==x.id)return show('请先取消另一会话的多选');
+   if(picked.size>=50)return show('一次最多 50 条');
+   picked.set(x.key,x)
+  }
+  renderTray()
+ }
+ function confirmHere(title,lines,note){
+  return new Promise(resolve=>{
+   const dlg=document.createElement('dialog');dlg.className='tk-dialog';
+   function add(tag,text,parent=dlg){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+   add('strong',title);const body=add('section','');
+   for(const l of lines)add('p',l,body);
+   add('small',note);
+   const foot=add('footer','');
+   function finish(ok){dlg.close();dlg.remove();resolve(ok)}
+   dlg.oncancel=e=>{e.preventDefault();finish(false)};
+   add('button',L('取消'),foot).onclick=()=>finish(false);
+   add('button',L('确认删除'),foot).onclick=e=>{if(e.isTrusted)finish(true)};
+   document.body.append(dlg);dlg.showModal()
+  })
+ }
+ function remember(id,entries){
+  const keys=[...bars].map(([el,b])=>[el,identify(el)]).filter(([el,x])=>x?.id===id&&!entries.some(e=>x.turn===e.turn&&x.user===(e.role==='user'))&&el.getBoundingClientRect().bottom>0&&el.getBoundingClientRect().top<innerHeight);
+  if(!keys.length)return ()=>{};
+  const [el,x]=keys[0],y=el.getBoundingClientRect().top;
+  let scroller=el.parentElement;
+  while(scroller&&!(/auto|scroll/.test(getComputedStyle(scroller).overflowY)&&scroller.scrollHeight>scroller.clientHeight))scroller=scroller.parentElement;
+  const hold=()=>{
+   if(stop||!el.isConnected||!scroller||identify(el)?.key!==x.key)return;
+   const delta=el.getBoundingClientRect().top-y;
+   if(Math.abs(delta)>1)scroller.scrollTop+=delta
+  };
+  const watch=new MutationObserver(hold);
+  if(scroller)watch.observe(scroller,{childList:true,subtree:true});
+  let stop=false;
+  const abort=()=>stop=true;
+  for(const ev of ['wheel','touchstart','keydown','pointerdown'])window.addEventListener(ev,abort,true);
+  return ()=>{
+   watch.disconnect();hold();for(const ms of [0,100,250,500,900])setTimeout(()=>{
+    if(stop)return;scan();
+    const found=[...bars].find(([e,b])=>b.dataset.tk===x.key)?.[0];if(!found)return;
+    let parent=found.parentElement;
+    while(parent&&!(/auto|scroll/.test(getComputedStyle(parent).overflowY)&&parent.scrollHeight>parent.clientHeight))parent=parent.parentElement;
+    if(parent)parent.scrollTop+=found.getBoundingClientRect().top-y
+   },ms);
+   setTimeout(()=>{for(const ev of ['wheel','touchstart','keydown','pointerdown'])window.removeEventListener(ev,abort,true)},1100)
+  }
+ }
+
+ async function verifyItems(m,id,entries){
+  const expected=new Map();
+  for(const turnId of new Set(entries.map(e=>e.turn))){
+   const remaining=new Set(),seen=new Set();let cursor=null;
+   do{
+    if(seen.has(cursor))fail('消息分页重复');seen.add(cursor);
+    const page=await m.sendRequest('thread/items/list',{threadId:id,turnId,limit:100,cursor});
+    for(const row of page.data){
+     if(row.turnId!==turnId||!row.item?.id)fail('消息标识不匹配');
+     remaining.add(row.item.id)
+    }
+    cursor=page.nextCursor
+   }while(cursor);
+   if(!remaining.size||entries.some(e=>e.turn===turnId&&remaining.has(e.item)))fail('请核对删除结果');
+   expected.set(turnId,remaining)
+  }
+  return expected
+ }
+ async function reconcile(m,id,expected){
+  async function stale(){
+   let history;
+   try{history=await m.getLoadedConversationHistory(id)}catch{}
+   return [...expected].filter(([turn,want])=>{
+    const list=history?.turns?.find(t=>t.turnId===turn)?.items;
+    if(!Array.isArray(list))return true;
+    const ids=new Set(list.map(it=>it.id??it.itemId??it.item?.id));
+    return ids.size!==want.size||[...want].some(key=>!ids.has(key))
+   })
+  }
+  let old=await stale();
+  if(!old.length)return;
+  try{
+   for(const [turnId] of old)await m.loadOlderConversationTurnsPage(id,{turnId});
+   if(!(await stale()).length)return
+  }catch{}
+  try{
+   await m.hydrateBackgroundThreads([id],{includeTurns:true,refreshExisting:true});
+   if(!(await stale()).length)return
+  }catch{}
+  const c=await m.getConversation(id);
+  if(!c||c.threadRuntimeStatus?.type!=='idle'||c.unconfirmedTurnSubmissions?.some(t=>!t.terminal))fail('请重开聊天更新显示');
+  await m.discardConversationFromCache(id);
+  await m.hydrateBackgroundThreads([id],{includeTurns:true,refreshExisting:true});
+  if((await stale()).length)fail('本地记录已更新，显示未核实')
+ }
+ function progress(targets){
+  const keys=new Set(targets.map(t=>t.key)),changed=[];
+  for(const b of bars.values())if(keys.has(b.dataset.tk)){
+   const button=b.children[1];if(!button)continue;
+   changed.push([button,button.textContent]);button.textContent=L('删除中…');b.setAttribute('aria-busy','true')
+  }
+  return ()=>{for(const [btn,label] of changed){btn.textContent=label;btn.parentElement?.removeAttribute('aria-busy')}}
+ }
+
+ async function single(m,x,ids,check,batch){
+  const id=x.id;
+  const request={id,ids,targets:(batch?[...picked.values()]:[x]).map(({turn,user,item})=>({turn,user,item}))};
+  const {token,entries}=await ask('preview',request);
+  if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(e=>(index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+(e.role==='user'?L('你'):L('助手'))+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))),L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。')))return;
+  await check();
+  if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('会话已变化');
+  const restoreView=remember(id,entries),finishProgress=progress(batch?[...picked.values()]:[x]);
+  let archived=false,edited=false,restored=false;
+  try{
+   await ask('guard',request,token);
+   await m.sendRequest('thread/archive',{threadId:id});archived=true;
+   await m.sendRequest('thread/unarchive',{threadId:id});archived=false;restored=true;
+   await ask('restored',request,token);
+   const current=await m.sendRequest('thread/read',{threadId:id,includeTurns:false});
+   if(current.thread?.id!==id||current.thread.status?.type!=='notLoaded')fail('聊天仍被占用，请重新打开后再试');
+   const active=await m.sendRequest('thread/loaded/list',{});
+   if(active.nextCursor||!Array.isArray(active.data)||active.data.includes(id))fail('聊天未释放，已停止');
+   await ask('write',request,token);edited=true;
+   await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true});
+   if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('请重新打开会话核对轮次');
+   const expected=await verifyItems(m,id,entries);
+   picked.clear();renderTray();
+   await reconcile(m,id,expected);
+  }catch(e){
+   if(archived)try{await m.sendRequest('thread/unarchive',{threadId:id});restored=true}catch{fail('未能自动恢复，请在已归档的聊天里恢复该会话')}
+   if(!edited)try{await ask('restored',request,token)}catch{}
+   if(restored&&!edited)try{await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true})}catch{}
+   fail((edited?'已写入，勿重复操作，请重开聊天核对。':'')+e.message)
+  }finally{finishProgress();restoreView()}
+ }
+
+ const style=document.createElement('style');
+ style.textContent='.tk-bar{display:flex;gap:3px;width:max-content;max-width:100%;flex-wrap:wrap;align-items:center;margin:6px 0 12px;padding:2px;border:1px solid color-mix(in srgb,currentColor 17%,transparent);border-radius:13px;background:color-mix(in srgb,Canvas 92%,transparent);color:CanvasText;font:12px system-ui;position:relative;z-index:2}.tk-bar button{padding:4px 9px;cursor:pointer;border-radius:10px;color:inherit}.tk-bar button:hover{background:#7894ac33}.tk-msg{pointer-events:none;position:fixed;bottom:150px;left:50%;transform:translateX(-50%);background:#203042;color:white;padding:12px 18px;max-width:480px;border-radius:14px;z-index:2147483647;font:14px system-ui;box-shadow:0 4px 18px #0002}';
+ style.textContent+='.tk-bar button[aria-pressed=true]{background:#087967;color:white}.tk-tray{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:2147483600;box-shadow:0 4px 22px #0003;padding:6px;background:Canvas}.tk-dialog{margin:auto;border:1px solid #8885;border-radius:18px;padding:20px;width:min(430px,90vw);color:CanvasText;background:Canvas;box-shadow:0 12px 45px #0003;font:14px/1.55 system-ui}.tk-dialog::backdrop{background:#0002}.tk-dialog strong{font-size:17px}.tk-dialog section{overflow:auto;max-height:42vh;margin:12px 0}.tk-dialog p{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;background:#8881;border-radius:10px;margin:4px 0}.tk-dialog small{opacity:.76}.tk-dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}.tk-dialog button{padding:6px 14px;cursor:pointer;border-radius:9px;background:#8882}.tk-dialog button:last-child{background:#bf3434;color:white}';
+ document.head.append(style);
+ function show(text){
+  if(index!==0&&/[一-龥]/.test(text)){
+   if(text.startsWith('已移除 '))text='History trimmed. Reopen the chat if needed.';
+   else if(/窗口|本地聊天/.test(text))text='Open an idle local Codex chat in this window.';
+   else if(/数据库|索引/.test(text))text='Incompatible or busy history database. Check Codex version.';
+   else if(/首次|至少|只剩/.test(text))text='Keep the first prompt and at least one message per turn.';
+   else if(/已归档/.test(text))text='Restore this chat from Archived chats.';
+   else text='Check chat history before retrying. The session may be busy or unsupported.';
+  }
+document.querySelector('.tk-msg')?.remove();const d=document.createElement('div');d.className='tk-msg';d.textContent=text;d.setAttribute('role','status');document.body.append(d);setTimeout(()=>d.remove(),5200)}
+ const valid=x=>typeof x==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(x);
+ function identify(el){
+  const d=el.dataset;
+  let id=d.responseUpdateThread,turn=d.responseUpdateTurn,item=d.responseUpdateItem||d.historyMessageId;
+  if(d.responseUpdateHost&&d.responseUpdateHost!=='local')return;
+  let user=el.hasAttribute('data-local-conversation-user-anchor') || !!el.closest('[data-local-conversation-user-anchor]');
+  let fiber=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];
+  const child=[fiber?.memoizedProps?.children?.props,fiber?.child?.memoizedProps].find(p=>p?.item?.type==="user-message");
+  if(child?.item?.type==='user-message'){
+   user=true;id=child.conversationId||child.threadId;turn=valid(child.turnId)?child.turnId:child.responseUpdateTurnId;
+   item=child.item.steeringItemId||child.item.searchItemId||item||child.item.id;
+   if(child.hostId&&child.hostId!=='local')return
+  }
+  for(let n=0;fiber&&n<80;n++,fiber=fiber.return){
+   const p=fiber.memoizedProps;if(!p)continue;
+   const a=p.threadId||p.conversationId,b=p.turnId||p.turn?.turnId;
+   if(valid(a)){if(id&&id!==a)return;id=a}
+   if(valid(b)){if(turn&&turn!==b)return;turn=b}
+   if(p.hostId&&p.hostId!=='local')return;
+   if(valid(id)&&valid(turn))break;
+  }
+  if(valid(id)&&valid(turn))return {id,turn,user,item,key:JSON.stringify([id,turn,user,item])}
+ }
+ const fail=t=>{throw Error(t)};
+ async function list(m,id){
+  let rows=[],cursor=null,seen=new Set();
+  do{
+   if(seen.has(cursor))fail('分页异常，已取消');seen.add(cursor);
+   const page=await m.sendRequest('thread/turns/list',{threadId:id,cursor,sortDirection:'asc',itemsView:'notLoaded',limit:100});
+   rows.push(...page.data);cursor=page.nextCursor;
+  }while(cursor);
+  if(rows.some(t=>!valid(t.id)||t.status==='inProgress')||new Set(rows.map(t=>t.id)).size!==rows.length)fail('请等当前回复结束后再操作');
+  return rows.map(t=>t.id)
+ }
+ let busy=false;
+ async function cut(el,x,after){
+  if(busy)return;
+  busy=true;let link,lease,coord,done=false;
+  try{
+   const id=x.id;
+   link=await host.appServerManagers.open('local');
+   const m=link.manager;
+   if(link.status!=='ready'||await m.getHostId()!=='local')fail('本地服务尚未就绪');
+   async function check(){
+    if(!localIds.has(id))fail('未核实本地会话');
+    const c=await m.getConversation(id);
+    if(c?.id!==id||c.ephemeral||c.threadAccess==='shared'||c.resumeState!=='resumed'||c.threadRuntimeStatus?.type!=='idle'||c.unconfirmedTurnSubmissions?.some(t=>!t.terminal)||!await m.hasLocalHistorySubscription(id))fail('仅支持当前窗口已加载且空闲的本地聊天');
+    if(!el.isConnected||identify(el)?.key!==x.key)fail('此消息已变化，请重试');
+   }
+   await check();
+   const ids=await list(m,id),pos=ids.indexOf(x.turn);
+   if(pos<0)fail('无法定位这一轮');
+   if(after==='single'||after==='batch'){
+    coord=await m.getTurnCoordinator();lease=await coord.deferAutomaticTurns(id);
+    return await single(m,x,ids,check,after==='batch')
+   }
+   const k=pos+Number(after);
+   if(k===ids.length)return show('这一轮后面没有消息');
+   if(!await confirmHere(L('确认截断历史'),[(after?L('保留这一整轮，删除之后的'):L('从这一轮开始删除，共'))+(ids.length-k)+(index===0?' 轮对话？':'?')],L('不会撤销文件改动，无法通过此按钮恢复。')))return;
+   coord=await m.getTurnCoordinator();lease=await coord.deferAutomaticTurns(id);
+   await check();
+   if(JSON.stringify(ids)!==JSON.stringify(await list(m,id)))fail('聊天已发生变化，操作取消');
+   const r=await m.sendRequest('thread/revert',{threadId:id,beforeTurnId:ids[k]});
+   done=true;
+   if(r?.thread?.id!==id||JSON.stringify(await list(m,id))!==JSON.stringify(ids.slice(0,k)))fail('请重新打开聊天核对结果');
+   const stale=async()=>{const h=await m.getLoadedConversationHistory(id);return !h?.turns||h.turns.some(t=>ids.slice(k).includes(t.turnId))||(k>0&&!h.turns.some(t=>t.turnId===ids[k-1]))};
+   if(await stale()){
+    try{await m.hydrateBackgroundThreads([id],{includeTurns:true,refreshExisting:true})}catch{}
+   }
+   if(await stale()){
+    const c=await m.getConversation(id);
+    if(c?.threadRuntimeStatus?.type!=='idle'||c.unconfirmedTurnSubmissions?.some(t=>!t.terminal)||!await m.hasLocalHistorySubscription(id))fail('请重新打开此聊天');
+    await m.discardConversationFromCache(id);
+    await m.hydrateBackgroundThreads([id],{includeTurns:true,refreshExisting:true});
+   }
+   show('已移除 '+(ids.length-k)+' 轮'+(await stale()?'，请重新打开此聊天更新显示':''));
+  }catch(e){show((done?'已提交，请勿重复操作。':'')+String(e.message).slice(0,125))}
+  finally{for(const h of [lease,coord,link?.manager,link])try{h?.[Symbol.dispose]?.()}catch{}busy=false}
+ }
+ const bars=new Map();
+ function scan(){
+  candidates.clear();
+  for(const [el,b] of bars)if(!el.isConnected||!b.isConnected||identify(el)?.key!==b.dataset.tk){b.remove();bars.delete(el)}
+  const targets=new Set(document.querySelectorAll('[data-history-message-id],[data-response-update-turn],[data-local-conversation-user-anchor],[data-final-response],[data-completed-response-item]'));
+  for(const btn of document.querySelectorAll('button[aria-haspopup="menu"]')){
+   if(btn.closest('[data-response-update-turn],[data-completed-response-item],[data-final-response],.tk-bar'))continue;
+   let f=btn[Object.keys(btn).find(k=>k.startsWith('__reactFiber$'))];
+   for(let n=0;f&&n<34;n++,f=f.return){
+    const p=f.memoizedProps;
+    if(typeof p?.onFork==='function'&&valid(p.threadId||p.conversationId)&&valid(p.turnId)){
+     const row=btn.parentElement;
+     if(row&&!row.querySelector('[data-response-update-turn],[data-final-response]')&&![...targets].some(el=>identify(el)?.turn===p.turnId&&!identify(el)?.user))targets.add(row);
+     break
+    }
+   }
+  }
+  for(const el of targets){
+   if(bars.has(el)){const current=identify(el);if(current)candidates.add(current.id);continue}
+   if(el.closest('.tk-bar')||el.parentElement?.closest('[data-response-update-turn],[data-local-conversation-user-anchor],[data-completed-response-item]'))continue;
+   const x=identify(el);if(!x)continue;
+   candidates.add(x.id);if(!localIds.has(x.id))continue;
+   if(el.matches('[data-history-message-id]')&&!x.user&&!el.matches('[data-response-update-turn],[data-completed-response-item],[data-final-response]'))continue;
+   const b=document.createElement('div');b.className='tk-bar';b.dataset.tk=x.key;b.contentEditable='false';b.setAttribute('data-thread-find-skip','');
+   if(x.user)b.style.marginLeft='auto';
+   function button(name,title,fn){
+    const btn=document.createElement('button');btn.type='button';btn.textContent=name;btn.title=title;
+    btn.onclick=e=>{e.stopPropagation();e.preventDefault();if(e.isTrusted&&identify(el)?.key===x.key)fn(btn)};b.append(btn);return btn
+   }
+   button(L('↶ 撤回本轮'),L('删除本轮及后续所有轮次'),()=>cut(el,x,false));
+   button(L('删除单条'),L('删除一条本地消息（含附图），保留后续轮次'),()=>cut(el,x,'single'));
+   button(L('✂ 删此后'),L('保留本轮，删除后续整轮'),()=>cut(el,x,true));
+   const multi=button(L('多选'),L('选择若干条，统一删除'),()=>select(x));
+   if(picked.has(x.key)){multi.textContent=L('✓ 已选');multi.setAttribute('aria-pressed','true')}
+   el.after(b);bars.set(el,b)
+  }
+ }
+ let timer;
+ const observer=new MutationObserver(()=>{if(!timer)timer=setTimeout(()=>{timer=null;scan()},180)});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-history-message-id','data-local-conversation-user-anchor','data-response-update-turn']});
+ scan();show(L('TurnKit 0.6.2 β 已加载 · 仅支持本地会话'));return 'installed'
+})()
+
+

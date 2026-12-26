@@ -1,0 +1,16 @@
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/start.py
+!/single.py
+!/turnkit.js
+!/test_ui.py
+!/test_images.py
+!/tray.py
+!/turnkit.ico
+!/test_tray.py
+!/pywin32-LICENSE.txt
+!/test_safety.py
+!/windows_check.py
+!/README.zh-CN.md
