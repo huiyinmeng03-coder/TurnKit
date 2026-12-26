@@ -7,6 +7,8 @@
 
 > **Windows 11 has not been tested on hardware or in a VM.** This independent beta edits local history. Back up important chats and try it on a disposable conversation first.
 
+**v0.6.6** supports deleting original messages across compaction boundaries. Summaries remain available to the model. Earlier messages can be removed after a verified rollback. TurnKit tries to reopen the chat after temporary archiving.
+
 <p align="center"><img src="docs/images/controls.png" alt="Four controls below each prompt and reply" width="780"></p>
 
 ## Choose what to remove

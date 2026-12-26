@@ -18,3 +18,4 @@
 !/docs/
 !/docs/images/
 !/docs/images/*.png
+!/test_history.py

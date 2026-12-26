@@ -17,7 +17,7 @@ try:
  window.mock={appServerManagers:{open:()=>({status:'ready',manager:m})}}""")
  js=js[:js.index(' const scripts')]+' const host=window.mock;'+js[js.index(' if(!host)'):]
  ev('document.documentElement.lang='+json.dumps(os.getenv('TEST_LANG','en')))
- js=js.replace(' let stopPrevious=', ' window.testPosition=remember; let stopPrevious=')
+ js=js.replace(' let stopPrevious=', ' window.testWatch=watchChat;window.testPosition=remember; let stopPrevious=')
  assert ev(js)=='installed' 
  assert ev("document.querySelectorAll('.tk-bar').length")==0
  ev("window.__turnKit.allow([crypto.randomUUID()])")
@@ -41,7 +41,10 @@ try:
  click(1)
  q=ev("window.__turnKit.poll()")
  assert q['op']=='preview' and q['x']['targets'][0]['turn']==ev('ids[0]')
- ev("window.__turnKit.reply("+json.dumps(q['seq'])+",{error:'cancelled'})")
+ ev("window.__turnKit.reply("+json.dumps(q['seq'])+",{token:'demo',entries:[{text:'demo',num:1,role:'user'}],summary:true})")
+ time.sleep(.15)
+ assert ev("/摘要|Summaries|要約|요약|resumen/.test(document.querySelector('.tk-dialog small').textContent)")
+ click(0,'.tk-dialog button')
  assert ev('ids.length')==3
  ev('active=true');click(6);assert ev('ids.length')==3
  ev('active=false');click(6);click(1,'.tk-dialog button');assert ev('ids.length')==2
@@ -55,9 +58,65 @@ try:
  ev("window.dispatchEvent(new WheelEvent('wheel'));box.scrollTop=85")
  time.sleep(.15)
  assert ev("box.scrollTop")==85
+ # Simulate two deleted messages, losing the scroll offset during DOM replacement.
+ ev("""window.tids=[crypto.randomUUID(),crypto.randomUUID(),ids[0]];
+ box.innerHTML='<div style="height:400px"></div>'+tids.map((t,j)=>'<div data-response-update-thread="'+id+'" data-response-update-turn="'+t+'" data-response-update-item="'+t+'">line '+j+'</div>').join('')+'<div style="height:600px"></div>';box.scrollTop=400""")
+ time.sleep(.45)
+ ev("""window.rows=[...box.querySelectorAll('[data-response-update-turn]')];window.y0=rows[2].getBoundingClientRect().top;
+ window.releaseHold=window.testPosition(id,tids.slice(0,2).map(turn=>({turn,role:'assistant'})));
+ rows[0].remove();rows[1].remove();rows[2].replaceWith(rows[2].cloneNode(true));box.scrollTop=0;releaseHold()""")
+ time.sleep(.65)
+ assert ev("Math.abs(box.querySelector('[data-response-update-turn]').getBoundingClientRect().top-y0)<2")
+ print('PASS multi-select scroll anchor')
+ ev("""window.reopens=[];window.testRoot={tag:3,stateNode:{}};testRoot.stateNode.current=testRoot;
+ window.testLoc={pathname:'/local/'+id};window.fakeEl={__reactFiber$test:{return:testRoot,memoizedProps:{value:{location:testLoc,navigator:{push(){},replace(r){reopens.push(r.pathname)}}}}}};true""")
+ for target,manual,ok,want in [('/',False,True,1),('/new',False,True,1),('/settings',False,True,0),('/',True,True,0),('/',False,False,0),('/local/other',False,True,0)]:
+  ev("reopens=[];testLoc.pathname='/local/'+id;window.finishWatch=testWatch(fakeEl,id)")
+  if manual:ev("window.dispatchEvent(new Event('pointerdown'))")
+  ev('testLoc.pathname='+json.dumps(target)+';finishWatch('+json.dumps(ok)+')')
+  assert ev("reopens.length")==want,(target,ev('reopens'))
+  if want:assert ev("reopens[0]==='/local/'+id")
+ ev("testLoc.pathname='/local/'+id;reopens=[];window.finishWatch=testWatch(fakeEl,id);finishWatch(true)")
+ assert ev('reopens.length')==0
+ ev("testLoc.pathname='/'")
+ time.sleep(.32)
+ assert ev('reopens.length')==1
+ print('PASS homepage recovery, delayed redirect, manual switch, other chat, failed restore')
+ ev("""window.dispatchEvent(new Event('pointerdown'));box.remove();
+ window.makeRow=(value,on)=>{
+ const row=document.createElement('div');
+ row.textContent='same title';row.setAttribute('role','button');
+ for(const [k,v] of Object.entries({id:'local:'+value,active:String(on),kind:'local','host-id':'local'}))row.setAttribute('data-app-action-sidebar-thread-'+k,v);
+ row.onclick=()=>{window.clickedRows.push(value);row.setAttribute('data-app-action-sidebar-thread-active','true')};
+ document.body.append(row);return row};
+ window.clickedRows=[];window.other=makeRow(crypto.randomUUID(),false);window.orig=makeRow(id,true);
+ window.doneSide=testWatch({},id);orig.remove();doneSide(true);true""")
+ time.sleep(.36)
+ assert ev("clickedRows.length")==0
+ ev("window.orig=makeRow(id,false);true")
+ time.sleep(.65)
+ assert ev("clickedRows.length===1&&clickedRows[0]===id")
+ ev("""window.dispatchEvent(new Event('pointerdown'));clickedRows=[];
+ orig.onclick=()=>{clickedRows.push(performance.now()-window.startTime);orig.setAttribute('data-app-action-sidebar-thread-active','true')};
+ window.doneSide=testWatch({},id);orig.setAttribute('data-app-action-sidebar-thread-active','false');
+ window.startTime=performance.now();doneSide(true);true""")
+ time.sleep(.5)
+ assert ev("clickedRows.length===1")
+ print("sidebar ready to click ms",ev("clickedRows[0]"))
+ for reason in ['beforeinput','switch','keep']:
+  ev("clickedRows=[];orig.setAttribute('data-app-action-sidebar-thread-active','true');other.setAttribute('data-app-action-sidebar-thread-active','false');window.doneSide=testWatch({},id);true")
+  if reason!='keep':ev("orig.setAttribute('data-app-action-sidebar-thread-active','false')")
+  if reason=='beforeinput':ev("window.dispatchEvent(new Event('beforeinput'))")
+  if reason=='switch':ev("other.setAttribute('data-app-action-sidebar-thread-active','true')")
+  ev('doneSide(true)')
+  time.sleep(.45)
+  assert ev("clickedRows.length")==0,reason
+  ev("window.dispatchEvent(new Event('pointerdown'))")
+ print('PASS exact local sidebar key, remount, same title, input, switch, still open')
  assert ev("window.__turnKit.sync('zh',true)")['stopped']
  assert ev("document.querySelectorAll('.tk-bar').length")==0
  print('PASS')
 finally:p.call('Browser.close')
+
 
 

@@ -175,11 +175,11 @@
   "Se quitan los adjuntos. Se conservan originales, copias y citas. El chat se archivará y restaurará brevemente."
  ],
  [
-  "TurnKit 0.6.5 β 已加载 · 仅支持本地会话",
-  "TurnKit 0.6.5 β · Local chats only",
-  "TurnKit 0.6.5 β · ローカルのみ",
-  "TurnKit 0.6.5 β · 로컬 전용",
-  "TurnKit 0.6.5 β · Solo chats locales"
+  "TurnKit 0.6.6 β3 已加载 · 仅支持本地会话",
+  "TurnKit 0.6.6 β3 · Local chats only",
+  "TurnKit 0.6.6 β3 · ローカルのみ",
+  "TurnKit 0.6.6 β3 · 로컬 전용",
+  "TurnKit 0.6.6 β3 · Solo chats locales"
  ]
 ].map(row=>[row[0],row]));
  const L=k=>translations.get(k)?.[index]??k;
@@ -309,7 +309,7 @@
    frame=requestAnimationFrame(hold)
   }
   hold();
-  return ()=>{if(!stopped){scan();expiry=performance.now()+1800}}
+  return ()=>{if(!stopped){scan();expiry=performance.now()+7800}}
  }
  async function verifyItems(m,id,entries){
   const expected=new Map();
@@ -375,16 +375,87 @@
   return ()=>{for(const [btn,label] of changed){btn.textContent=label;btn.parentElement?.removeAttribute('aria-busy')}}
  }
 
- async function single(m,x,ids,check,batch){
+ // Track the original router, not the Electron window URL (which stays index.html).
+ function liveFiber(f){
+  if(!f)return null;
+  let root=f;
+  while(root.return)root=root.return;
+  if(root.tag!==3)return null;
+  return root.stateNode.current===root?f:f.alternate
+ }
+ function watchChat(el,id){
+  let f=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))],provider,nav,route;
+  for(let depth=0;f&&depth<200;depth++,f=f.return){
+   const p=liveFiber(f)?.memoizedProps,v=p?.value;
+   const loc=v?.location??p?.location;
+   if(!provider&&loc&&['/local/'+id,'/c/'+id].includes(loc.pathname)){
+    provider=f;route={pathname:loc.pathname,search:loc.search||'',hash:loc.hash||''}
+   }
+   const n=v?.navigator??p?.navigator;
+   if(provider&&typeof n?.replace==='function'&&typeof n?.push==='function'){nav=n;break}
+  }
+  // Codex sidebar rows use local:<threadId>. They can be unmounted during archive.
+  const attr='data-app-action-sidebar-thread-',key='local:'+id;
+  const read=(r,k)=>r.getAttribute(attr+k);
+  const active=r=>read(r,'active')==='true'||['page','true'].includes(r.getAttribute('aria-current'));
+  const list=()=>[...document.querySelectorAll('['+attr+'id]')].filter(r=>!r.closest('[inert],[aria-hidden="true"],[data-sidebar-thread-drag-overlay]'));
+  const matches=r=>[id,key].includes(read(r,'id'))&&(!read(r,'kind')||read(r,'kind')==='local')&&(!read(r,'host-id')||read(r,'host-id')==='local');
+  const initial=list().filter(active);
+  if(initial.length&&!initial.some(matches))return ()=>{};
+  const startedHere=initial.some(matches)||el.isConnected&&identify(el)?.id===id;
+  let closed=false,timer,until,clicked=false,routed=false,missingSince;
+  const events=['pointerdown','keydown','wheel','touchstart','beforeinput','blur','pagehide'];
+  function stop(){
+   closed=true;clearTimeout(timer);
+   for(const event of events)window.removeEventListener(event,stop,event!=='blur')
+  }
+  for(const event of events)window.addEventListener(event,stop,event!=='blur');
+  function check(){
+   const now=performance.now();
+   if(closed||now>until||document.hidden)return stop();
+   try{
+    const p=liveFiber(provider)?.memoizedProps;
+    const path=(p?.value?.location??p?.location)?.pathname;
+    const home=['/','/new','/home'].includes(path);
+    const rows=list();
+    if(rows.some(r=>active(r)&&!matches(r)))return stop();
+    const original=rows.filter(matches);
+    const visible=[...document.querySelectorAll('[data-response-update-thread]')].filter(r=>r.getClientRects().length);
+    const present=visible.some(r=>r.dataset.responseUpdateThread===id);
+    if(!present&&visible.length)return stop();
+    const selected=original.some(active);
+    if(!home&&path&&path!==route?.pathname)return stop();
+    if(!home&&(present||selected)){
+     missingSince=undefined;
+     if(clicked||routed)return stop()
+    }else{
+     missingSince??=now;
+     const row=original.find(r=>r.getClientRects().length&&r.getAttribute('aria-disabled')!=='true'&&r.getAttribute('data-sidebar-thread-actions-disabled')!=='true'&&!r.matches(':disabled,[role="group"]'));
+     if(startedHere&&row&&!selected&&!clicked&&now-missingSince>=32){
+      clicked=true;
+      row.click()
+     }else if(home&&nav&&!routed&&(!row||clicked&&now-missingSince>950)){
+      routed=true;Promise.resolve(nav.replace(route,null)).catch(()=>{})
+     }
+    }
+   }catch{return stop()}
+   timer=setTimeout(check,until-now>4800?40:120)
+  }
+  return ok=>{if(!ok||closed)return stop();until=performance.now()+6000;check()}
+ }
+ async function single(m,x,ids,check,batch,el){
   const id=x.id;
   const request={id,ids,targets:(batch?[...picked.values()]:[x]).map(({turn,user,item})=>({turn,user,item}))};
-  const {token,entries,empty=[]}=await ask('preview',request);
+  const {token,entries,empty=[],summary=false}=await ask('preview',request);
   const keep=ids.filter(t=>!empty.includes(t));
+  const summaryNote=summary?['保留压缩摘要，模型仍可能记得所删内容。','Summaries stay. The model may still recall deleted content. ','要約は残るため、削除内容をモデルが覚えている場合があります。','요약이 남아 모델이 삭제한 내용을 기억할 수 있습니다. ','Se conserva el resumen. El modelo podría recordar lo eliminado. '][index]:'';
   const note=empty.length?(index===0?(keep.length?'将移除选空的整轮及其工具记录。':'将清空所有轮次，保留会话和备份。'):(keep.length?'Empty turns and their tool history will be removed. ':'All turns will be cleared. The conversation and backup remain. ')):'';
-  if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(e=>(index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+(e.role==='user'?L('你'):L('助手'))+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))),note+L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。')))return;
+  if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(e=>(index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+(e.role==='user'?L('你'):L('助手'))+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))),summaryNote+note+L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。')))return;
   await check();
   if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('会话已变化');
   const restoreView=remember(id,entries),finishProgress=progress(batch?[...picked.values()]:[x]);
+  let returnChat=()=>{};
+  try{returnChat=watchChat(el,id)}catch{}
   let archived=false,edited=false,restored=false;
   try{
    await ask('guard',request,token);
@@ -399,13 +470,15 @@
    await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true});
    if(JSON.stringify(await list(m,id))!==JSON.stringify(keep))fail('请重新打开会话核对轮次');
    const expected=await verifyItems(m,id,entries.filter(e=>!empty.includes(e.turn)));
+   // The saved records and turn list are verified. Reopen while the view catches up.
+   returnChat(true);returnChat=()=>{};
    await reconcile(m,id,expected,empty);
   }catch(e){
    if(archived)try{await m.sendRequest('thread/unarchive',{threadId:id});restored=true}catch{fail('未能自动恢复，请在已归档的聊天里恢复该会话')}
    if(!edited)try{await ask('restored',request,token)}catch{}
    if(restored&&!edited)try{await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true})}catch{}
    if(edited)fail('已写入本地，请重启 Codex 核对，不要重复删除。');fail(e.message)
-  }finally{finishProgress();restoreView()}
+  }finally{finishProgress();returnChat(restored);restoreView()}
  }
 
  const style=document.createElement('style');
@@ -476,7 +549,7 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
    if(pos<0)fail('无法定位这一轮');
    if(after==='single'||after==='batch'){
     coord=await m.getTurnCoordinator();lease=await coord.deferAutomaticTurns(id);
-    return await single(m,x,ids,check,after==='batch')
+    return await single(m,x,ids,check,after==='batch',el)
    }
    const k=pos+Number(after);
    if(k===ids.length)return show('这一轮后面没有消息');
@@ -540,7 +613,7 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
  }
  let timer;
  const observer=new MutationObserver(()=>{if(!timer)timer=setTimeout(()=>{timer=null;scan()},180)});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-history-message-id','data-local-conversation-user-anchor','data-response-update-turn']});
- scan();show(L('TurnKit 0.6.5 β 已加载 · 仅支持本地会话'));return 'installed'
+ scan();show(L('TurnKit 0.6.6 β3 已加载 · 仅支持本地会话'));return 'installed'
 })()
 
 
