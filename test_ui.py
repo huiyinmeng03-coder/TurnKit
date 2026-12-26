@@ -17,7 +17,8 @@ try:
  window.mock={appServerManagers:{open:()=>({status:'ready',manager:m})}}""")
  js=js[:js.index(' const scripts')]+' const host=window.mock;'+js[js.index(' if(!host)'):]
  ev('document.documentElement.lang='+json.dumps(os.getenv('TEST_LANG','en')))
- assert ev(js)=='installed'
+ js=js.replace(' let stopPrevious=', ' window.testPosition=remember; let stopPrevious=')
+ assert ev(js)=='installed' 
  assert ev("document.querySelectorAll('.tk-bar').length")==0
  ev("window.__turnKit.allow([crypto.randomUUID()])")
  assert ev("document.querySelectorAll('.tk-bar').length")==0
@@ -45,6 +46,15 @@ try:
  ev('active=true');click(6);assert ev('ids.length')==3
  ev('active=false');click(6);click(1,'.tk-dialog button');assert ev('ids.length')==2
  click(4);click(1,'.tk-dialog button');assert ev('ids.length')==1
+ ev("""document.body.innerHTML='<div id="box" style="height:220px;overflow:auto"><div style="height:400px"></div><div data-response-update-thread="'+id+'" data-response-update-turn="'+ids[0]+'" data-response-update-item="fixed">remaining</div><div style="height:600px"></div></div>';window.box=document.querySelector('#box');box.scrollTop=350""")
+ time.sleep(.32)
+ ev("""window.endHold=window.testPosition(id,[]);box.querySelector('[data-response-update-turn]').replaceWith(box.querySelector('[data-response-update-turn]').cloneNode(true));box.firstChild.style.height='250px';box.scrollTop=0;endHold()""")
+ time.sleep(.4)
+ print('restored',ev("box.scrollTop"))
+ assert abs(ev('box.scrollTop')-200)<2
+ ev("window.dispatchEvent(new WheelEvent('wheel'));box.scrollTop=85")
+ time.sleep(.15)
+ assert ev("box.scrollTop")==85
  assert ev("window.__turnKit.sync('zh',true)")['stopped']
  assert ev("document.querySelectorAll('.tk-bar').length")==0
  print('PASS')

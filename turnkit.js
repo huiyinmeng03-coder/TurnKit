@@ -175,11 +175,11 @@
   "Se quitan los adjuntos. Se conservan originales, copias y citas. El chat se archivará y restaurará brevemente."
  ],
  [
-  "TurnKit 0.6.2 β 已加载 · 仅支持本地会话",
-  "TurnKit 0.6.2 β · Local chats only",
-  "TurnKit 0.6.2 β · ローカルのみ",
-  "TurnKit 0.6.2 β · 로컬 전용",
-  "TurnKit 0.6.2 β · Solo chats locales"
+  "TurnKit 0.6.5 β 已加载 · 仅支持本地会话",
+  "TurnKit 0.6.5 β · Local chats only",
+  "TurnKit 0.6.5 β · ローカルのみ",
+  "TurnKit 0.6.5 β · 로컬 전용",
+  "TurnKit 0.6.5 β · Solo chats locales"
  ]
 ].map(row=>[row[0],row]));
  const L=k=>translations.get(k)?.[index]??k;
@@ -203,7 +203,7 @@
   },
   sync(code,stop){
    if(stop&&!busy&&!pending){
-    observer.disconnect();clearTimeout(timer);
+    stopPrevious();observer.disconnect();clearTimeout(timer);
     for(const bar of bars.values())bar.remove();
     bars.clear();picked.clear();tray?.remove();style.remove();document.querySelector('.tk-msg')?.remove();
     delete window.__turnKit;return {stopped:true}
@@ -264,34 +264,53 @@
    document.body.append(dlg);dlg.showModal()
   })
  }
+ let stopPrevious=()=>{};
  function remember(id,entries){
-  const keys=[...bars].map(([el,b])=>[el,identify(el)]).filter(([el,x])=>x?.id===id&&!entries.some(e=>x.turn===e.turn&&x.user===(e.role==='user'))&&el.getBoundingClientRect().bottom>0&&el.getBoundingClientRect().top<innerHeight);
-  if(!keys.length)return ()=>{};
-  const [el,x]=keys[0],y=el.getBoundingClientRect().top;
-  let scroller=el.parentElement;
-  while(scroller&&!(/auto|scroll/.test(getComputedStyle(scroller).overflowY)&&scroller.scrollHeight>scroller.clientHeight))scroller=scroller.parentElement;
-  const hold=()=>{
-   if(stop||!el.isConnected||!scroller||identify(el)?.key!==x.key)return;
-   const delta=el.getBoundingClientRect().top-y;
-   if(Math.abs(delta)>1)scroller.scrollTop+=delta
-  };
-  const watch=new MutationObserver(hold);
-  if(scroller)watch.observe(scroller,{childList:true,subtree:true});
-  let stop=false;
-  const abort=()=>stop=true;
-  for(const ev of ['wheel','touchstart','keydown','pointerdown'])window.addEventListener(ev,abort,true);
-  return ()=>{
-   watch.disconnect();hold();for(const ms of [0,100,250,500,900])setTimeout(()=>{
-    if(stop)return;scan();
-    const found=[...bars].find(([e,b])=>b.dataset.tk===x.key)?.[0];if(!found)return;
-    let parent=found.parentElement;
-    while(parent&&!(/auto|scroll/.test(getComputedStyle(parent).overflowY)&&parent.scrollHeight>parent.clientHeight))parent=parent.parentElement;
-    if(parent)parent.scrollTop+=found.getBoundingClientRect().top-y
-   },ms);
-   setTimeout(()=>{for(const ev of ['wheel','touchstart','keydown','pointerdown'])window.removeEventListener(ev,abort,true)},1100)
+  stopPrevious();
+  function scrollBox(el){
+   for(let p=el.parentElement;p;p=p.parentElement)
+    if(/auto|scroll/.test(getComputedStyle(p).overflowY)&&p.scrollHeight>p.clientHeight)return p;
+   return document.scrollingElement
   }
+  const anchors=[];
+  for(const [el] of bars){
+   const x=identify(el);
+   if(!el.isConnected||x?.id!==id||entries.some(e=>e.turn===x.turn&&x.user===(e.role==='user')))continue;
+   const rect=el.getBoundingClientRect();
+   if(!rect.height||rect.bottom<0||rect.top>=innerHeight)continue;
+   const box=scrollBox(el),root=box===document.scrollingElement;
+   const y=rect.top-(root?0:box.getBoundingClientRect().top);
+   if(y+rect.height<=0||y>=box.clientHeight)continue;
+   anchors.push({key:x.key,el,y,score:y<0?-y+20:y})
+  }
+  if(!anchors.length)return ()=>{};
+  anchors.sort((a,b)=>a.score-b.score);
+  let stopped=false,frame,expiry=performance.now()+15000;
+  const events=['wheel','touchstart','keydown','pointerdown'];
+  function stop(){
+   stopped=true;cancelAnimationFrame(frame);
+   for(const ev of events)window.removeEventListener(ev,stop,true)
+  }
+  stopPrevious=stop;
+  for(const ev of events)window.addEventListener(ev,stop,true);
+  function hold(){
+   if(stopped||performance.now()>expiry)return stop();
+   for(const anchor of anchors){
+    if(!anchor.el?.isConnected||identify(anchor.el)?.key!==anchor.key)
+     anchor.el=[...bars].find(([e,b])=>e.isConnected&&b.dataset.tk===anchor.key)?.[0];
+    if(!anchor.el)continue;
+    const rect=anchor.el.getBoundingClientRect();
+    if(!rect.height)continue;
+    const box=scrollBox(anchor.el);
+    const delta=rect.top-(box===document.scrollingElement?0:box.getBoundingClientRect().top)-anchor.y;
+    if(Math.abs(delta)>1)box.scrollTo({top:box.scrollTop+delta,behavior:'instant'});
+    break
+   }
+   frame=requestAnimationFrame(hold)
+  }
+  hold();
+  return ()=>{if(!stopped){scan();expiry=performance.now()+1800}}
  }
-
  async function verifyItems(m,id,entries){
   const expected=new Map();
   for(const turnId of new Set(entries.map(e=>e.turn))){
@@ -310,10 +329,11 @@
   }
   return expected
  }
- async function reconcile(m,id,expected){
+ async function reconcile(m,id,expected,empty){
   async function stale(){
    let history;
    try{history=await m.getLoadedConversationHistory(id)}catch{}
+   if(empty.length&&(!history?.turns||history.turns.some(t=>empty.includes(t.turnId))))return [[null]];
    return [...expected].filter(([turn,want])=>{
     const list=history?.turns?.find(t=>t.turnId===turn)?.items;
     if(!Array.isArray(list))return true;
@@ -321,21 +341,30 @@
     return ids.size!==want.size||[...want].some(key=>!ids.has(key))
    })
   }
-  let old=await stale();
+  async function settled(){
+   let left=await stale();
+   for(const delay of [60,120,180]){
+    if(!left.length)break;
+    await new Promise(resolve=>setTimeout(resolve,delay));
+    left=await stale()
+   }
+   return left
+  }
+  let old=await settled();
   if(!old.length)return;
   try{
-   for(const [turnId] of old)await m.loadOlderConversationTurnsPage(id,{turnId});
-   if(!(await stale()).length)return
+   for(const [turnId] of old)if(turnId)await m.loadOlderConversationTurnsPage(id,{turnId});
+   if(!(await settled()).length)return
   }catch{}
   try{
    await m.hydrateBackgroundThreads([id],{includeTurns:true,refreshExisting:true});
-   if(!(await stale()).length)return
+   if(!(await settled()).length)return
   }catch{}
   const c=await m.getConversation(id);
   if(!c||c.threadRuntimeStatus?.type!=='idle'||c.unconfirmedTurnSubmissions?.some(t=>!t.terminal))fail('请重开聊天更新显示');
   await m.discardConversationFromCache(id);
   await m.hydrateBackgroundThreads([id],{includeTurns:true,refreshExisting:true});
-  if((await stale()).length)fail('本地记录已更新，显示未核实')
+  if((await settled()).length)fail('本地记录已更新，显示未核实')
  }
  function progress(targets){
   const keys=new Set(targets.map(t=>t.key)),changed=[];
@@ -349,8 +378,10 @@
  async function single(m,x,ids,check,batch){
   const id=x.id;
   const request={id,ids,targets:(batch?[...picked.values()]:[x]).map(({turn,user,item})=>({turn,user,item}))};
-  const {token,entries}=await ask('preview',request);
-  if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(e=>(index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+(e.role==='user'?L('你'):L('助手'))+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))),L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。')))return;
+  const {token,entries,empty=[]}=await ask('preview',request);
+  const keep=ids.filter(t=>!empty.includes(t));
+  const note=empty.length?(index===0?(keep.length?'将移除选空的整轮及其工具记录。':'将清空所有轮次，保留会话和备份。'):(keep.length?'Empty turns and their tool history will be removed. ':'All turns will be cleared. The conversation and backup remain. ')):'';
+  if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(e=>(index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+(e.role==='user'?L('你'):L('助手'))+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))),note+L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。')))return;
   await check();
   if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('会话已变化');
   const restoreView=remember(id,entries),finishProgress=progress(batch?[...picked.values()]:[x]);
@@ -364,17 +395,16 @@
    if(current.thread?.id!==id||current.thread.status?.type!=='notLoaded')fail('聊天仍被占用，请重新打开后再试');
    const active=await m.sendRequest('thread/loaded/list',{});
    if(active.nextCursor||!Array.isArray(active.data)||active.data.includes(id))fail('聊天未释放，已停止');
-   await ask('write',request,token);edited=true;
+   await ask('write',request,token);edited=true;picked.clear();renderTray();
    await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true});
-   if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('请重新打开会话核对轮次');
-   const expected=await verifyItems(m,id,entries);
-   picked.clear();renderTray();
-   await reconcile(m,id,expected);
+   if(JSON.stringify(await list(m,id))!==JSON.stringify(keep))fail('请重新打开会话核对轮次');
+   const expected=await verifyItems(m,id,entries.filter(e=>!empty.includes(e.turn)));
+   await reconcile(m,id,expected,empty);
   }catch(e){
    if(archived)try{await m.sendRequest('thread/unarchive',{threadId:id});restored=true}catch{fail('未能自动恢复，请在已归档的聊天里恢复该会话')}
    if(!edited)try{await ask('restored',request,token)}catch{}
    if(restored&&!edited)try{await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true})}catch{}
-   fail((edited?'已写入，勿重复操作，请重开聊天核对。':'')+e.message)
+   if(edited)fail('已写入本地，请重启 Codex 核对，不要重复删除。');fail(e.message)
   }finally{finishProgress();restoreView()}
  }
 
@@ -384,10 +414,10 @@
  document.head.append(style);
  function show(text){
   if(index!==0&&/[一-龥]/.test(text)){
-   if(text.startsWith('已移除 '))text='History trimmed. Reopen the chat if needed.';
+   if(text.startsWith('已写入'))text='Saved locally. Restart Codex to refresh this chat. Do not delete again.';
+   else if(text.startsWith('已移除 '))text='History trimmed. Reopen the chat if needed.';
    else if(/窗口|本地聊天/.test(text))text='Open an idle local Codex chat in this window.';
    else if(/数据库|索引/.test(text))text='Incompatible or busy history database. Check Codex version.';
-   else if(/首次|至少|只剩/.test(text))text='Keep the first prompt and at least one message per turn.';
    else if(/已归档/.test(text))text='Restore this chat from Archived chats.';
    else text='Check chat history before retrying. The session may be busy or unsupported.';
   }
@@ -510,7 +540,7 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
  }
  let timer;
  const observer=new MutationObserver(()=>{if(!timer)timer=setTimeout(()=>{timer=null;scan()},180)});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-history-message-id','data-local-conversation-user-anchor','data-response-update-turn']});
- scan();show(L('TurnKit 0.6.2 β 已加载 · 仅支持本地会话'));return 'installed'
+ scan();show(L('TurnKit 0.6.5 β 已加载 · 仅支持本地会话'));return 'installed'
 })()
 
 

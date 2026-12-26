@@ -13,4 +13,8 @@
 !/pywin32-LICENSE.txt
 !/test_safety.py
 !/windows_check.py
+
 !/README.zh-CN.md
+!/docs/
+!/docs/images/
+!/docs/images/*.png

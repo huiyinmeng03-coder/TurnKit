@@ -1,50 +1,56 @@
-# TurnKit
+<h1 align="center">TurnKit</h1>
+<p align="center">回音工作室出品</p>
+<p align="center">在 Windows 上管理 Codex 本地聊天。选中想删的消息，保留后面的对话。</p>
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>下载 v0.6.5 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
 
-[English](README.md) · [下载 v0.6.2 Beta](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.2-beta) · [反馈问题](https://github.com/huiyinmeng03-coder/TurnKit/issues)
+**Windows x64 · GPL-3.0-only · 五种界面语言**
 
-TurnKit 为 Windows 上的 Codex 本地聊天添加消息管理按钮。你可以删掉发错的截图、批量移除消息，或回到某一轮之前。操作不需要向模型发送新提问。项目由社区独立开发，与 OpenAI 无隶属关系。
+> **Windows 11 尚未实机测试。** 这是独立开发的测试版，会修改本地聊天记录。请先备份重要内容，在不重要的聊天里试用。
 
-> [!WARNING]
-> **首个公开测试版，Windows 11 尚未实机测试，也未在 Windows 11 虚拟机中验证。** 请先在不重要的聊天中试用。程序会修改本地历史，部分操作无法撤销。重要记录请先另行备份。
+<p align="center"><img src="docs/images/controls.png" alt="英文界面下，提问和回答下方都有四个操作按钮" width="780"></p>
 
-## 四个按钮怎么选
+## 四个按钮，怎么选？
 
-| 按钮 | 操作结果 |
+| 按钮 | 删除范围 |
 | --- | --- |
-| 撤回本轮 | 移除选中的整轮及后续全部轮次。 |
-| 删除单条 | 删除一条支持的消息及其附图，保留其他消息。 |
-| 删此后 | 保留选中的整轮，删除后续轮次。 |
-| 多选 | 同一聊天内一次最多选择 50 条，预览后统一删除。 |
+| 删除单条 · Delete | 只删所选消息及其附图，保留后面的对话。 |
+| 多选 · Select | 在同一聊天中跨轮选择最多 50 条，核对后一次删除。 |
+| 撤回本轮 · Rewind | 从当前轮开始，连同后面所有轮次一起删除。 |
+| 删此后 · Trim after | 保留当前整轮，只移除后面的轮次。 |
 
-整轮操作不会撤销已执行的命令或文件修改，也不生成 TurnKit 备份。单删和多选需保留首次提问，每轮至少留一条消息。删除不会清除其他回复中的引用、独立记忆或原始图片文件。
+**单删和多选**可以选首条、末条或整轮。删空一轮时，该轮的工具记录也会移除。即使清空全部轮次，侧栏仍可能保留聊天标题。**撤回本轮和删此后**不生成 TurnKit 备份。所有操作都不会撤销已经执行的命令或文件修改。
+
+## 跨两轮删除，其他消息原样保留
+
+**选择时**　图中绿色勾选的是 Python 的回答和 Git 的提问。底部显示已选 2 条。
+
+<p align="center"><img src="docs/images/selection.png" alt="跨轮选中两条消息，底部显示 Delete selected · 2" width="780"></p>
+
+**删除后**　Python 的提问和 Git 的回答都还在，后面的 GitHub 问答也保留了。原来的问答可能不再成对。
+
+<p align="center"><img src="docs/images/result.png" alt="删除后的消息按原顺序保留" width="780"></p>
 
 ## 开始使用
 
-1. 在[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.2-beta)下载 **TurnKit-0.6.2-beta.exe**。程序尚未数字签名，可对照校验文件检查 SHA-256。无需安装 Python。
-2. 从系统托盘完全退出 Codex，再双击 TurnKit 启动。
-3. 打开空闲的本地聊天，核对操作范围后再确认。不要从其他窗口同时修改这段聊天。
-4. 点击托盘里的绿色 **T**，可以打开备份目录或选择中文、英语、日语、韩语、西班牙语。部分提示仅有中英文。
+1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta)下载 **TurnKit-0.6.5-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
+2. 从系统托盘完全退出 Codex，再双击 TurnKit。打开空闲的本地会话，核对预览后再确认。
+3. 点击 Windows 右下角的绿色 **T** 图标切换语言或打开备份目录。默认跟随 Windows，支持中文、英语、日语、韩语和西班牙语。
 
-若要停用，退出 Codex 后从原图标启动。单独退出托盘插件时，按钮会消失，连接进程会等 Codex 关闭后再结束。
+<p align="center"><img src="docs/images/languages.png" alt="托盘菜单及五种语言选项，截图来自 v0.6.4" width="540"></p>
 
-## 兼容性与自测
+*托盘截图来自 v0.6.4，展示语言选择方式。*
 
-- Windows 10 专业版 x64（19044）已通过打包自测。隔离副本上的删除测试使用模拟界面，尚未完整验证登录后的桌面操作。
-- Windows 11 x64 为目标平台，尚未实机测试。当前没有受支持的 ARM64、32 位 Windows、macOS 或 Linux 版本。
-- 参考客户端版本为 Codex 26.1218.6710.0，需要可用的 chatgpt-desktop.exe 应用执行别名。仅在能匹配本地记录时显示按钮。单删和多选适用于小于 128 MiB 且格式兼容的分页记录。云端 ChatGPT 对话不受支持。客户端更新可能改变内部接口。
+## 兼容性和已知限制
 
-可在下载目录的 PowerShell 执行以下命令。自测使用临时记录和无头 Edge 模拟界面，不会修改真实聊天。
+- Windows 10 专业版 x64（19044）通过打包自测。Windows 11 x64 尚未实机或虚拟机验证。参考 Codex 桌面版本为 26.1218.6710.0。
+- 需要可用的 `chatgpt-desktop.exe` 执行别名。仅支持可核对的本地分页聊天，文件需小于 128 MiB。云端 ChatGPT 会话不支持。客户端升级可能导致功能不可用。
+- 删除时会临时归档并恢复聊天，偶尔会短暂显示“聊天不可用”。若提示已写入但界面没更新，先重启 Codex 核对，避免重复删除。
+- 若要停用，完全退出 Codex 后从原图标启动。单独退出托盘菜单时，连接进程会等 Codex 关闭后再结束。
 
-~~~powershell
-.\TurnKit-0.6.2-beta.exe --check-windows
-~~~
+## 隐私与备份
 
-## 数据与故障恢复
+TurnKit 通过本地调试管道加载界面，拥有较高的应用访问权限。请仅使用可信来源。单删和多选会替换聊天文件并更新 SQLite 索引。不要在多个窗口同时编辑。异常中断时请保留备份，重新启动并检查已归档聊天。自动恢复仅适用于校验通过的情况。
 
-程序通过本地调试管道加载界面，具有较高的应用访问权限。请仅运行来源可信的版本。单删和多选会临时归档再恢复聊天、替换 JSONL 文件并重建 SQLite 索引。文件替换和数据库提交分开执行。发生中断时，请重新启动 TurnKit，检查已归档的聊天。程序只在原索引和文件校验值均匹配时自动恢复。仍有冲突请停止操作并保留恢复文件。
+备份含原文，默认保存在 `%USERPROFILE%\.codex	urnkit-recovery`，也会跟随自定义 CODEX_HOME。启动时清理满 7 天的新版托管备份，超过 500 MiB 时优先清理较早的文件。最近 24 小时、旧版、已修改或待恢复的备份可能保留。原始图片、其他消息中的引用和独立记忆仍可能存在。
 
-备份默认在 %USERPROFILE%\.codex\turnkit-recovery，也会跟随自定义 CODEX_HOME。启动时清理满 7 天的新版托管备份，超过 500 MiB 时优先清理较早的文件。最近 24 小时的备份不因超额清理，旧版、已修改及待恢复文件也会保留。
-
-**反馈问题时请勿上传聊天记录、备份、数据库或账号凭证。** 建议提供 Windows 版本、Codex 版本和不含隐私的复现步骤。
-
-构建说明见[英文首页](README.md)。本项目采用 [GPL-3.0-only](LICENSE)，另见 [pywin32 许可声明](pywin32-LICENSE.txt)。
+[反馈问题](https://github.com/huiyinmeng03-coder/TurnKit/issues)时请附 Windows 与 Codex 版本及脱敏复现步骤，不要上传聊天、数据库、备份或凭证。构建步骤见[英文说明](README.md)。本项目与 OpenAI 无隶属关系，采用 [GPL-3.0-only](LICENSE)。另见 [pywin32 许可声明](pywin32-LICENSE.txt)。

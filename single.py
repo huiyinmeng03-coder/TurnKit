@@ -150,9 +150,9 @@ def cleanup(home,now=None,limit=500*1024**2):
   except OSError:continue
 
 def check_schema(db):
- columns(db,'thread_turns','thread_id turn_id rollout_ordinal')
+ columns(db,'thread_turns','thread_id turn_id rollout_ordinal rollout_byte_offset rollout_end_byte_offset first_user_item_id final_agent_item_id')
  columns(db,'thread_items','thread_id turn_id item_type item_id rollout_ordinal')
- columns(db,'thread_history_projection_state','thread_id next_rollout_byte_offset')
+ columns(db,'thread_history_projection_state','thread_id next_rollout_byte_offset items_revision items_revision_byte_offset')
  require(not db.execute("pragma foreign_key_list(thread_items)").fetchall() or all(r[2]=='thread_turns' for r in db.execute("pragma foreign_key_list(thread_items)")),'索引关联未知')
  allowed="CREATE TRIGGER thread_realtime_items_projection_cleanup AFTER DELETE ON thread_history_projection_state BEGIN DELETE FROM thread_realtime_items WHERE thread_id = OLD.thread_id; END"
  for sql, in db.execute("select sql from sqlite_master where type='trigger' and tbl_name in ('thread_turns','thread_items','thread_history_projection_state')"):
@@ -176,12 +176,11 @@ def prepare(home,x):
   require(proj==(len(raw),),'会话索引正在更新，请稍后重试')
   ids=[r[0] for r in db.execute('select turn_id from thread_turns where thread_id=? order by rollout_ordinal',(i,))]
   require(ids==x['ids'] and turn in ids,'会话已变化，请重试')
-  removed=set();messages=[];counts={}
+  removed=set();messages=[];counts={};empty=set()
   for target in targets:
    turn=target['turn']
    require(turn in ids and isinstance(target['user'],bool))
    x=target
-   require(not (x['user'] and ids[0]==turn),'首次提问也用于会话标题和预览，暂不支持单删')
    role='user' if x['user'] else 'assistant'
    kind='userMessage' if x['user'] else 'agentMessage'
    rows=db.execute('select rollout_ordinal,item_id from thread_items where thread_id=? and turn_id=? and item_type=?',(i,turn,kind)).fetchall()
@@ -192,7 +191,6 @@ def prepare(home,x):
    indices=[j for j,r in enumerate(a) if r['type']=='event_msg' and r['payload'].get('type')=='item_completed' and r['payload'].get('turn_id')==turn and r['payload']['item'].get('id')==item]
    require(len(indices)==1)
    n=indices[0]
-   require(db.execute("select count(*) from thread_items where thread_id=? and turn_id=? and item_type in ('userMessage','agentMessage')",(i,turn)).fetchone()[0]>1,'本轮只剩一条消息，暂不支持删除')
    evt=a[n]['payload'];msg=evt['item']
    require(evt['type']=='item_completed' and evt['turn_id']==turn and msg['id']==item and msg['type'].lower()==kind.lower())
    z,text=match_message(a,n,msg,x['user'],item)
@@ -206,11 +204,22 @@ def prepare(home,x):
    require(n not in removed,'重复选择了同一条消息')
    counts[turn]=counts.get(turn,0)+1
    total=db.execute("select count(*) from thread_items where thread_id=? and turn_id=? and item_type in ('userMessage','agentMessage')",(i,turn)).fetchone()[0]
-   require(counts[turn]<total,'第 %s 轮至少保留一条消息'%(ids.index(turn)+1))
+   if counts[turn]==total:empty.add(turn)
    removed.update([z,n])
    messages.append((turn,item,text,role,ids.index(turn)+1))
+  for tid in empty:
+   starts=[k for k,r in enumerate(a) if r['type']=='event_msg' and r['payload'].get('type')=='task_started' and r['payload'].get('turn_id')==tid]
+   require(len(starts)==1,'无法确认整轮起点')
+   start=starts[0]
+   end=next((k for k in range(start+1,len(a)) if a[k]['type']=='event_msg' and a[k]['payload'].get('type') in ('task_started','task_complete','turn_aborted')),None)
+   require(end is not None and a[end]['payload'].get('type')!='task_started' and a[end]['payload'].get('turn_id')==tid,'无法确认整轮终点')
+   require(all(a[k]['payload'].get('turn_id') in (None,tid) for k in range(start,end+1)),'轮次交错，已停止')
+   for k in range(start,end+1):
+    rec=a[k];payload=rec['payload']
+    if rec['type']=='response_item' and (payload.get('role') in ('system','developer') or payload.get('type')=='additional_tools'):continue
+    removed.add(k)
  new=b''.join(l for j,l in enumerate(lines) if j not in removed)
- return (f,raw,new,i,messages[0][0],messages[0][1],messages)
+ return (f,raw,new,i,messages[0][0],messages[0][1],messages,removed,empty)
 
 def apply(home,plan):
  f,raw,new,i,turn,item,*_=plan
@@ -230,8 +239,31 @@ def apply(home,plan):
    require(db.execute('select next_rollout_byte_offset from thread_history_projection_state where thread_id=?',(i,)).fetchone()==(len(raw),))
    require(db.execute('select 1 from thread_items where thread_id=? and turn_id=? and item_id=?',(i,turn,item)).fetchone())
    require(f.read_bytes()==raw,'聊天已更新，未修改')
-   for name in ('thread_items','thread_turns','thread_history_projection_state'):
-    require(db.execute('delete from '+name+' where thread_id=?',(i,)).rowcount>0)
+   offsets={0:0};old=pos=0
+   lines=iter(new.splitlines(keepends=True))
+   for j,line in enumerate(raw.splitlines(keepends=True)):
+    old+=len(line)
+    if j not in plan[7]:pos+=len(next(lines))
+    offsets[old]=pos
+   require(pos==len(new))
+   turns=db.execute('select turn_id,rollout_byte_offset,rollout_end_byte_offset,first_user_item_id,final_agent_item_id from thread_turns where thread_id=?',(i,)).fetchall()
+   require(turns)
+   for tid,key,*_ in plan[6]:
+    require(db.execute('delete from thread_items where thread_id=? and turn_id=? and item_id=?',(i,tid,key)).rowcount==1)
+   for tid,start,end,first,last in turns:
+    if tid in plan[8]:
+     require(not db.execute("select 1 from thread_items where thread_id=? and turn_id=? and item_type in ('userMessage','agentMessage')",(i,tid)).fetchone())
+     db.execute('delete from thread_items where thread_id=? and turn_id=?',(i,tid))
+     require(db.execute('delete from thread_turns where thread_id=? and turn_id=?',(i,tid)).rowcount==1)
+     continue
+    require(start in offsets and (end is None or end in offsets),'索引偏移不兼容')
+    keys={m[1] for m in plan[6] if m[0]==tid}
+    if first in keys:
+     row=db.execute("select item_id from thread_items where thread_id=? and turn_id=? and item_type='userMessage' order by rollout_ordinal limit 1",(i,tid)).fetchone()
+     first=row[0] if row else None
+    if last in keys:last=None
+    db.execute('update thread_turns set rollout_byte_offset=?,rollout_end_byte_offset=?,first_user_item_id=?,final_agent_item_id=? where thread_id=? and turn_id=?',(offsets[start],offsets.get(end),first,last,i,tid))
+   require(db.execute('update thread_history_projection_state set next_rollout_byte_offset=?,items_revision=?,items_revision_byte_offset=? where thread_id=?',(len(new),uuid.uuid4().hex.upper(),len(new),i)).rowcount==1)
    journal=backup.with_suffix('.pending')
    record=dict(before=digest(raw),after=digest(new),time=time.time(),size=len(raw))
    save(journal,record)
@@ -274,7 +306,7 @@ class Editor:
     plan=prepare(self.home,x)
     token=uuid.uuid4().hex
     self.pending=(token,x,plan[6],time.monotonic(),hashlib.sha256(plan[1]).digest())
-    return dict(token=token,entries=[dict(turn=t,item=m,text=txt[:200],role=r,num=num) for t,m,txt,r,num in plan[6]])
+    return dict(token=token,empty=list(plan[8]),entries=[dict(turn=t,item=m,text=txt[:200],role=r,num=num) for t,m,txt,r,num in plan[6]])
    if op=='write':
     pending,self.pending=self.pending,None
     require(pending and pending[0]==q['token'] and pending[1]==x and time.monotonic()-pending[3]<180,'确认已过期')
