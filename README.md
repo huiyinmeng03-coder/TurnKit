@@ -3,6 +3,12 @@
 <p align="center">Delete individual messages, batch delete or rewind turns in local Codex chats on Windows.</p>
 <p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta"><strong>Download v0.6.6 Beta</strong></a> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">Issues</a></p>
 
+> [!WARNING]
+> **Known issue in v0.6.6 Beta. Please pause single and batch deletion.**
+> After deletion, later messages have been written to an old backup, leaving gaps in the active conversation. Keep an independent backup of important chats. If messages disappear, stop sending or deleting messages in that chat. Preserve the current files and TurnKit backups without overwriting or cleaning them up. Please keep private chat logs out of public issues.
+>
+> Rewinding or deleting later turns removes whole turns. History may then span multiple files, which can make some controls unavailable. Summaries or retained context may still contain deleted material.
+
 **Windows x64 · GPL-3.0-only · Five interface languages**
 
 > **Windows 11 has not been tested on hardware or in a VM.** This independent beta edits local history. Back up important chats and try it on a disposable conversation first.
