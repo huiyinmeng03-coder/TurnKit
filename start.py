@@ -73,7 +73,6 @@ def main():
 def monitor(p,js,tray,editor,info):
  from single import eligible
  sessions={};loaded=False;allowed={}
- fast_until=0
  for cycle in range(10000000):
   if p.p.poll()!=None:return
   pages={t['targetId'] for t in p.call('Target.getTargets')['targetInfos'] if t['type']=='page' and t['url'].split('?')[0].split('#')[0]=='app://-/index.html'}
@@ -100,8 +99,6 @@ def monitor(p,js,tray,editor,info):
       allowed[t]=(candidates,time.monotonic()+10)
      q=status.get('request')
      if isinstance(q,dict):
-      if q.get('op') in ('guard','restored'):fast_until=time.monotonic()+2
-      if q.get('op')=='write':fast_until=0
       result=editor.request(q)
       evaluate('window.__turnKit?.reply?.('+json.dumps(q.get('seq'))+','+json.dumps(result)+')')
    except (RuntimeError,queue.Empty):sessions.pop(t,None)
@@ -113,7 +110,7 @@ def monitor(p,js,tray,editor,info):
     # Keep the anonymous pipe alive until the desktop app exits.
     p.p.wait();return
   if cycle==35 and not loaded:info('此版本的本地接口未就绪。','Local Codex interfaces unavailable. Check compatibility.')
-  time.sleep(.015 if busy and time.monotonic()<fast_until else .09 if loaded else 1)
+  time.sleep(.09 if loaded else 1)
 if __name__=='__main__':
  try:main()
  except (EOFError,BrokenPipeError):pass

@@ -158,29 +158,6 @@ def check_schema(db):
  for sql, in db.execute("select sql from sqlite_master where type='trigger' and tbl_name in ('thread_turns','thread_items','thread_history_projection_state')"):
   require(' '.join(sql.split())==allowed,'索引结构未知')
 
-def summary_record(r):
- p=r['payload']
- return (r['type']=='compacted' or p.get('type') in ('context_compacted','compaction')
-         or (p.get('item') or {}).get('type') in ('ContextCompaction','contextCompaction','context_compaction'))
-
-def rollback_record(r):
- return r['payload'].get('type')=='thread_rolled_back'
-
-def replay_turns(records,removed):
- # Native rollback counts turns from the tail. Verify both histories against the index.
- live=[]
- for j,r in enumerate(records):
-  if j in removed:continue
-  p=r['payload']
-  if rollback_record(r):
-   count=p.get('num_turns')
-   require(r['type']=='event_msg' and type(count) is int and 0<count<=len(live),'无法核对回退数量，未修改')
-   del live[-count:]
-  elif r['type']=='event_msg' and p.get('type')=='task_started':
-   require(p.get('turn_id'),'无法核对轮次，未修改')
-   live.append(p['turn_id'])
- return live
-
 def prepare(home,x):
  i=x['id']; targets=x.get('targets') or [x]
  require(1<=len(targets)<=50,'一次最多选择 50 条')
@@ -199,9 +176,6 @@ def prepare(home,x):
   require(proj==(len(raw),),'会话索引正在更新，请稍后重试')
   ids=[r[0] for r in db.execute('select turn_id from thread_turns where thread_id=? order by rollout_ordinal',(i,))]
   require(ids==x['ids'] and turn in ids,'会话已变化，请重试')
-  last_summary=max((j for j,r in enumerate(a) if summary_record(r)),default=-1)
-  last_rollback=max((j for j,r in enumerate(a) if rollback_record(r)),default=-1)
-  earliest=len(a)
   removed=set();messages=[];counts={};empty=set()
   for target in targets:
    turn=target['turn']
@@ -220,7 +194,7 @@ def prepare(home,x):
    evt=a[n]['payload'];msg=evt['item']
    require(evt['type']=='item_completed' and evt['turn_id']==turn and msg['id']==item and msg['type'].lower()==kind.lower())
    z,text=match_message(a,n,msg,x['user'],item)
-   earliest=min(earliest,z,n)
+   require(not any(r['type']=='compacted' or r['payload'].get('type') in ('thread_rolled_back','context_compacted','compaction') for r in a[min(z,n):]),'后续有压缩或回退记录，无法保证彻底移除')
    for k in range(n+1,len(a)):
     e=a[k]['payload']
     if e.get('type')=='task_started':break
@@ -242,14 +216,10 @@ def prepare(home,x):
    require(all(a[k]['payload'].get('turn_id') in (None,tid) for k in range(start,end+1)),'轮次交错，已停止')
    for k in range(start,end+1):
     rec=a[k];payload=rec['payload']
-    if summary_record(rec) or rollback_record(rec):continue
     if rec['type']=='response_item' and (payload.get('role') in ('system','developer') or payload.get('type')=='additional_tools'):continue
     removed.add(k)
- if earliest<last_rollback:
-  require(replay_turns(a,set())==ids,'回退历史与当前轮次不一致，未修改')
-  require(replay_turns(a,removed)==[t for t in ids if t not in empty],'删除会改变回退范围，未修改')
  new=b''.join(l for j,l in enumerate(lines) if j not in removed)
- return (f,raw,new,i,messages[0][0],messages[0][1],messages,removed,empty,earliest<last_summary)
+ return (f,raw,new,i,messages[0][0],messages[0][1],messages,removed,empty)
 
 def apply(home,plan):
  f,raw,new,i,turn,item,*_=plan
@@ -336,7 +306,7 @@ class Editor:
     plan=prepare(self.home,x)
     token=uuid.uuid4().hex
     self.pending=(token,x,plan[6],time.monotonic(),hashlib.sha256(plan[1]).digest())
-    return dict(token=token,summary=plan[9],empty=list(plan[8]),entries=[dict(turn=t,item=m,text=txt[:200],role=r,num=num) for t,m,txt,r,num in plan[6]])
+    return dict(token=token,empty=list(plan[8]),entries=[dict(turn=t,item=m,text=txt[:200],role=r,num=num) for t,m,txt,r,num in plan[6]])
    if op=='write':
     pending,self.pending=self.pending,None
     require(pending and pending[0]==q['token'] and pending[1]==x and time.monotonic()-pending[3]<180,'确认已过期')

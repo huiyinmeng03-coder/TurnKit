@@ -1,19 +1,13 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">回音工作室出品</p>
 <p align="center">Windows 版 Codex 本地会话管理 · 单条删除、批量删除与对话撤回</p>
-<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta"><strong>下载 v0.6.6 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
-
-> [!WARNING]
-> **v0.6.6 Beta 已知风险，请暂停使用「删除单条」和「多选」删除。**
-> 曾发现删除后继续聊天时，新消息被写入旧备份，导致当前会话可能缺失后续内容。请先独立备份重要会话。若发现消息缺失，请暂停在该会话中发送或删除消息，保留现有记录和 TurnKit 备份，避免覆盖或清理。反馈时请勿公开私人聊天记录。
->
-> 「撤回本轮」和「删此后」会移除整轮历史，操作后可能出现分段存储，部分按钮可能不可用。删除原消息后，压缩摘要或保留的上下文中仍可能存在相关内容。
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>下载 v0.6.5 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
 
 **Windows x64 · GPL-3.0-only · 五种界面语言**
 
-> **Windows 11 尚未实机测试。** 这是独立开发的测试版，会修改本地聊天记录。请先备份重要内容，在不重要的聊天里试用。
+> **上下文压缩后的删除限制**　如果 Codex 在所选消息之后压缩过上下文，v0.6.5 会停止删除该消息。多选时，只要包含这类消息，整批都不会删除。可以只选择最近一次压缩之后的消息。请先备份重要聊天。
 
-**v0.6.6** 支持跨压缩点删除原消息，摘要仍会保留，模型可能继续使用其中的信息。回退记录核对一致时可删除更早的消息。临时归档后会尝试自动返回原聊天。
+> **Windows 11 尚未实机测试。** 这是独立开发的测试版，会修改本地聊天记录。请先备份重要内容，在不重要的聊天里试用。
 
 <p align="center"><img src="docs/images/controls.png" alt="英文界面下，提问和回答下方都有四个操作按钮" width="780"></p>
 
@@ -40,7 +34,7 @@
 
 ## 开始使用
 
-1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.6-beta)下载 **TurnKit-0.6.6-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
+1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta)下载 **TurnKit-0.6.5-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
 2. 从系统托盘完全退出 Codex，再双击 TurnKit。打开空闲的本地会话，核对预览后再确认。
 3. 点击 Windows 右下角的绿色 **T** 图标切换语言或打开备份目录。默认跟随 Windows，支持中文、英语、日语、韩语和西班牙语。
 

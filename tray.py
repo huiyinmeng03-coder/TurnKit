@@ -32,7 +32,7 @@ class Tray:
   os.replace(tmp,self.file);self.mode=mode
  def menu(self):
   w=WORDS[self.lang];menu=gui.CreatePopupMenu();sub=gui.CreatePopupMenu()
-  gui.AppendMenu(menu,wc.MF_GRAYED,0,'TurnKit  0.6.6 β3   ·   '+w[2 if self.connected else 3])
+  gui.AppendMenu(menu,wc.MF_GRAYED,0,'TurnKit  0.6.5 β   ·   '+w[2 if self.connected else 3])
   gui.AppendMenu(menu,wc.MF_SEPARATOR,0,'')
   for i,title in enumerate([w[0]]+NAMES):
    gui.AppendMenu(sub,wc.MF_CHECKED if LANGS[i]==self.mode else 0,100+i,title)
@@ -65,7 +65,7 @@ class Tray:
     else:self.stop=True
   except OSError:gui.MessageBox(self.hwnd,w[7 if cmd==200 else 6],'TurnKit',48)
  def add(self,*args):
-  gui.Shell_NotifyIcon(gui.NIM_ADD,(self.hwnd,1,gui.NIF_ICON|gui.NIF_MESSAGE|gui.NIF_TIP,wc.WM_APP+5,self.icon,'TurnKit 0.6.6 Fix 3'))
+  gui.Shell_NotifyIcon(gui.NIM_ADD,(self.hwnd,1,gui.NIF_ICON|gui.NIF_MESSAGE|gui.NIF_TIP,wc.WM_APP+5,self.icon,'TurnKit 0.6.5 Beta'))
   return 0
  def destroy(self,h,*args):
   try:gui.Shell_NotifyIcon(gui.NIM_DELETE,(h,1))
