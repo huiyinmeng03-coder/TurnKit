@@ -1,6 +1,6 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">回音工作室出品</p>
-<p align="center">在 Windows 上管理 Codex 本地聊天。选中想删的消息，保留后面的对话。</p>
+<p align="center">Windows 版 Codex 本地会话管理 · 单条删除、批量删除与对话撤回</p>
 <p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>下载 v0.6.5 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
 
 **Windows x64 · GPL-3.0-only · 五种界面语言**

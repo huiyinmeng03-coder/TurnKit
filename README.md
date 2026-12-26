@@ -1,6 +1,6 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">by Huiyin · 回音工作室</p>
-<p align="center">Select messages to remove from local Codex chats on Windows. Keep the conversation that follows.</p>
+<p align="center">Delete individual messages, batch delete or rewind turns in local Codex chats on Windows.</p>
 <p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>Download v0.6.5 Beta</strong></a> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">Issues</a></p>
 
 **Windows x64 · GPL-3.0-only · Five interface languages**
