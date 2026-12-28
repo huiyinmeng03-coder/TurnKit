@@ -1,15 +1,17 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">回音工作室出品</p>
 <p align="center">Windows 版 Codex 本地会话管理 · 单条删除、批量删除与对话撤回</p>
-<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta"><strong>下载 v0.6.9 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta-fix1"><strong>下载 v0.6.9 Beta · Fix 1</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
 
 **Windows x64 · GPL-3.0-only · 五种界面语言**
 
-## v0.6.9 Beta 更新
+## v0.6.9 Beta · Fix 1 更新
 
-- **减少写入锁冲突。** 单删和多选现在先临时归档，在核对文件和索引、完成备份与写入后再恢复会话。这能减少客户端抢先打开文件造成的错误 32。其他程序持续写入时，TurnKit 仍会停止操作。
-- **可以删除更多轮次的最后一条消息。** 如果上一轮的工具完成记录（MCP）晚到，且能确定所属轮次，删除当前轮时会保留未删轮次的工具记录。归属不明时整批停止。
-- **尽量回到原来的阅读位置。** 如果归档时跳到首页，TurnKit 会尝试按会话编号返回。手动切换聊天或开始输入时会停止自动返回。正常删除当次完成，无需下次启动再次确认。
+- **带选项的提问可以单独删除。** 以前点击部分浅色提问会提示“无法唯一定位”。现在会核对问题编号、选项和发送回执。你的回答默认保留，里面可能引用原问题。想一并删除时，请在确认框中勾选对应的关联回答。
+- **看清同一轮里的其他消息。** 删掉一条进度后，原位置可能显示下一条。确认框现在会标出助手进度、最终回复和交互提问。展开“查看其他消息”可加选可核对的条目，默认都不勾选。加选后会再显示一次完整清单。删除完成并核对后，界面会提示已删数量。
+- **适用范围。** 目前支持能核对的单个交互提问。同一组里的多个子问题不能拆开删除。使用上限等系统提示不属于普通消息。
+
+保留 v0.6.9 的写入锁保护、迟到工具记录处理和自动返回功能。其他程序仍在写入时，TurnKit 会停止操作。用户主动切换聊天后，TurnKit 会停止自动返回。
 
 > **上下文压缩后的删除限制**　如果 Codex 在所选消息之后压缩过上下文，v0.6.9 会停止删除该消息。多选时，只要包含这类消息，整批都不会删除。可以只选择最近一次压缩之后的消息。若会话历史已分段，单删和多选也会停止。请先备份重要聊天。
 
@@ -40,7 +42,7 @@
 
 ## 开始使用
 
-1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta)下载 **TurnKit-0.6.9-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
+1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta-fix1)下载 **TurnKit-0.6.9-beta-fix1.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
 2. 从系统托盘完全退出 Codex，再双击 TurnKit。打开空闲的本地会话，核对预览后再确认。
 3. 点击 Windows 右下角的绿色 **T** 图标切换语言或打开备份目录。默认跟随 Windows，支持中文、英语、日语、韩语和西班牙语。
 

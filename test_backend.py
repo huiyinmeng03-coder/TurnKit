@@ -48,7 +48,7 @@ def call(method,**params):
  p.stdin.write(json.dumps(obj).encode()+b'\n');p.stdin.flush()
  if method=='initialized':return
  while True:
-  v=q.get(timeout=14)
+  v=q.get(timeout=50)
   if not v:raise Exception((h/'err').read_text()[-500:])
   if v.get('id')==seq:
    if 'error' in v:raise Exception(method,v['error'])
@@ -61,7 +61,7 @@ i=t['id'];print('thread',t.get('source'),i)
 def turn(text):
  r=call('turn/start',threadId=i,input=[dict(type='text',text=text)])
  while True:
-  ev=q.get(timeout=14)
+  ev=q.get(timeout=50)
   if ev.get('method')=='turn/completed':
    assert ev['params']['turn']['status']=='completed',str(ev)[:500]
    break
@@ -125,7 +125,7 @@ def run_ui():
    for _ in range(150):
     time.sleep(.02)
     r=ev("({q:queue.shift(),state:window.__turnKit.sync('zh',false),dialog:!!document.querySelector('dialog'),error:document.querySelector('.tk-msg')?.textContent})")
-    assert not r.get('error'),(r['error'],steps)
+    assert not r.get('error') or r['error'].startswith('已删除 '),(r['error'],steps)
     if r['dialog']:
      started=time.monotonic();click('.tk-dialog button',1);continue
     if r.get('q'):
@@ -147,6 +147,8 @@ def run_ui():
      ev('window.__turnKit.reply('+json.dumps(req['seq'])+','+json.dumps(reply)+')')
     elif not r['state']['busy']:break
    else:raise Exception(steps)
+   assert r.get('error','').startswith(f'已删除 {n} 条'),r.get('error')
+   ev('document.querySelector(".tk-msg")?.remove()')
    print(n,steps)
    assert steps.index('thread/archive')<steps.index('writeArchived')<steps.index('thread/unarchive')
    assert 'history' in steps

@@ -47,7 +47,7 @@ def main():
   assert (base/'turnkit.ico').is_file()
   js=(base/'turnkit.js').read_text(encoding='utf8')
   assert js.index("move('thread/archive'") < js.index("ask('writeArchived'") < js.index("move('thread/unarchive'") < js.index('returnStarted=true;returnChat(true)')
-  assert '0.6.9 β' in js and 'writeArchived' in single.Editor.request.__code__.co_consts
+  assert '0.6.9 Fix 1 β' in js and 'writeArchived' in single.Editor.request.__code__.co_consts
   assert callable(single.no_writer)
   return
  if sys.argv[1:]==['--test-tray']:

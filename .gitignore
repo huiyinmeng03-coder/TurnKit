@@ -21,3 +21,6 @@
 !/test_backend.py
 !/test_late.py
 !/test_retry.cjs
+!/test_backend_extra.py
+!/test_question.py
+!/test_question_pair.py

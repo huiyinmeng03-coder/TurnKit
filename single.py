@@ -158,7 +158,61 @@ def check_schema(db):
  for sql, in db.execute("select sql from sqlite_master where type='trigger' and tbl_name in ('thread_turns','thread_items','thread_history_projection_state')"):
   require(' '.join(sql.split())==allowed,'索引结构未知')
 
-def prepare(home,x,archived=False):
+QUESTION_TOOL='request_user_input_async'
+def request_key(target,hint):
+ key=target.get('item')
+ if target['user'] or not isinstance(key,str) or not key.startswith('['):return key,False
+ try:parts=json.loads(key)
+ except ValueError:parts=None
+ require(isinstance(parts,list) and len(parts)==3 and parts[0]==QUESTION_TOOL and isinstance(parts[1],str)
+         and parts[1] and type(parts[2]) is int and parts[2]==0,hint+'问题编号或子问题不支持，整批未删')
+ return parts[1],True
+
+def question_records(a,n,msg,tid,key,db,i):
+ # One rendered question is backed by a call, a display event and a receipt.
+ # The user's later answer is a separate message, even if it quotes the question.
+ err='交互提问与发送回执无法核对，整批未删'
+ qs=msg.get('questions')
+ require(msg.get('type')=='AgentMessage' and msg.get('delivery')=='async' and msg.get('phase')=='final_answer'
+         and isinstance(qs,list) and len(qs)==1,'只支持单个、已发送的交互提问，整批未删')
+ title=qs[0].get('title');options=qs[0].get('options',[])
+ require(isinstance(title,str) and title.strip() and isinstance(options,list) and all(isinstance(v,str) for v in options),err)
+ text=title+''.join('\n- '+v for v in options)
+ require(msg['content']==[dict(type='Text',text=text)],err)
+ indexed=db.execute("select item_json from thread_items where thread_id=? and turn_id=? and item_id=? and item_type='agentMessage'",(i,tid,key)).fetchone()
+ require(indexed,err)
+ data=json.loads(indexed[0])
+ require(data.get('type')=='agentMessage' and data.get('id')==key and data.get('delivery')=='async'
+         and data.get('questions')==qs and data.get('text')==text,err)
+ found=[(k,r['payload']) for k,r in enumerate(a) if r['type']=='response_item' and r['payload'].get('call_id')==key]
+ require(len(found)==2,err)
+ (start,call),(end,receipt)=found
+ require(start+1==n<end and call.get('type')=='function_call' and call.get('name')==QUESTION_TOOL and
+         receipt.get('type')=='function_call_output' and json.loads(call['arguments'])==dict(questions=qs)
+         and json.loads(receipt['output'])==dict(accepted=True),err)
+ for part in (call,receipt):
+  require((part.get('internal_chat_message_metadata_passthrough') or {}).get('turn_id')==tid,err)
+ require(not any(r['type']=='event_msg' and r['payload'].get('type') in ('task_started','task_complete','turn_aborted') for r in a[start:end]),err)
+ return start,end,text
+
+def linked_answer(a,j,msg,questions):
+ # Only offer standalone replies quoting exactly one selected question.
+ _,txt=match_message(a,j,msg,True,msg['id'])
+ tag='<send_user_message_question_reply>';end='</send_user_message_question_reply>'
+ clean=txt.strip()
+ if not clean.startswith(tag) or not clean.endswith(end):return
+ data=json.loads(clean[len(tag):-len(end)])
+ if not isinstance(data,list) or len(data)!=1 or not isinstance(data[0],dict):return
+ row=data[0]
+ if set(row)!={'questionItemId','question','answer'} or not isinstance(row['answer'],str):return
+ source,compound=request_key(dict(user=False,item=row['questionItemId']),'')
+ if not compound or source not in questions or questions[source]!=row['question']:return
+ return row['answer']
+
+def excerpt(text):
+ return text if len(text)<=340 else text[:240]+'\n…\n'+text[-88:]
+
+def prepare(home,x,archived=False,details=None):
  i=x['id']; targets=x.get('targets') or [x]
  require(1<=len(targets)<=50,'一次最多选择 50 条')
  turn=targets[0]['turn']
@@ -177,7 +231,7 @@ def prepare(home,x,archived=False):
   require(proj==(len(raw),),'会话索引正在更新，请稍后重试')
   ids=[r[0] for r in db.execute('select turn_id from thread_turns where thread_id=? order by rollout_ordinal',(i,))]
   require(ids==x['ids'] and turn in ids,'会话已变化，请重试')
-  removed=set();messages=[];counts={};empty=set()
+  removed=set();messages=[];counts={};empty=set();questions={}
   for target in targets:
    turn=target['turn']
    require(turn in ids and isinstance(target['user'],bool))
@@ -185,21 +239,31 @@ def prepare(home,x,archived=False):
    role='user' if x['user'] else 'assistant'
    kind='userMessage' if x['user'] else 'agentMessage'
    rows=db.execute('select rollout_ordinal,item_id from thread_items where thread_id=? and turn_id=? and item_type=?',(i,turn,kind)).fetchall()
-   found=[r for r in rows if r[1]==x.get('item')]
-   if not found and len(rows)==1 and not x.get('item'):found=rows
-   require(len(found)==1,'这一轮包含多条同类消息，无法唯一定位')
+   hint=f'第 {ids.index(turn)+1} 轮，第 {len(messages)+1} 个选择：'
+   source_key,compound=request_key(x,hint)
+   found=[r for r in rows if r[1]==source_key]
+   if not found and not x.get('item') and len(rows)==1 and x.get('visible'):found=rows
+   require(len(found)==1,hint+'没有匹配的普通消息编号，未删除。系统提示不支持单删。')
    _,item=found[0]
    indices=[j for j,r in enumerate(a) if r['type']=='event_msg' and r['payload'].get('type')=='item_completed' and r['payload'].get('turn_id')==turn and r['payload']['item'].get('id')==item]
    require(len(indices)==1)
    n=indices[0]
    evt=a[n]['payload'];msg=evt['item']
    require(evt['type']=='item_completed' and evt['turn_id']==turn and msg['id']==item and msg['type'].lower()==kind.lower())
-   z,text=match_message(a,n,msg,x['user'],item)
+   if compound or msg.get('questions'):
+    require(source_key==item and not x['user'],hint+'无法确认提问编号，未修改')
+    z,receipt,text=question_records(a,n,msg,turn,item,db,i)
+    removed.add(receipt)
+    questions[item]=msg['questions'][0]['title']
+   else:
+    z,text=match_message(a,n,msg,x['user'],item)
+   if not x.get('item'):
+    require(' '.join(text.split())==' '.join(x['visible'].split()) and text.strip(),hint+'正文无法核对，未删除')
    require(not any(r['type']=='compacted' or r['payload'].get('type') in ('thread_rolled_back','context_compacted','compaction') for r in a[min(z,n):]),'后续有压缩或回退记录，无法保证彻底移除')
    for k in range(n+1,len(a)):
     e=a[k]['payload']
     if e.get('type')=='task_started':break
-    if e.get('type')=='task_complete' and e.get('turn_id')==turn and not x['user'] and e.get('last_agent_message')==text:
+    if e.get('type')=='task_complete' and e.get('turn_id')==turn and not x['user'] and e.get('last_agent_message')==text and db.execute('select final_agent_item_id from thread_turns where thread_id=? and turn_id=?',(i,turn)).fetchone()==(item,):
      e['last_agent_message']=None
      lines[k]=(json.dumps(a[k],ensure_ascii=False,separators=(',',':'))+'\n').encode()
    require(n not in removed,'重复选择了同一条消息')
@@ -208,6 +272,37 @@ def prepare(home,x,archived=False):
    if counts[turn]==total:empty.add(turn)
    removed.update([z,n])
    messages.append((turn,item,text,role,ids.index(turn)+1))
+  if details is not None:
+   # Only offer extra messages from the same turns, with both a stable index
+   # identity and a matching model history entry. Never infer a selection.
+   chosen={(t,k) for t,k,*_ in messages}
+   candidates={(t,k) for t in counts for k, in db.execute("select item_id from thread_items where thread_id=? and turn_id=? and item_type='agentMessage'",(i,t))}
+   phases={};others=[];seen=set();answers={}
+   for j,r in enumerate(a):
+    p=r['payload']
+    if r['type']!='event_msg' or p.get('type')!='item_completed':continue
+    obj=p.get('item') or {};t=p.get('turn_id');key=obj.get('id')
+    pair=(t,key)
+    if questions and t in ids and obj.get('type')=='UserMessage' and key:
+     try:answer=linked_answer(a,j,obj,questions)
+     except (ValueError,IndexError,TypeError,KeyError):continue
+     if answer is not None and db.execute("select 1 from thread_items where thread_id=? and turn_id=? and item_id=? and item_type='userMessage'",(i,t,key)).fetchone():
+      answers[pair]=answer;phases[pair]='answer'
+      if pair not in chosen and pair not in seen:
+       seen.add(pair)
+       others.insert(0,dict(turn=t,item=key,num=ids.index(t)+1,phase='answer',role='user',text=excerpt(answer)))
+     continue
+    if pair not in candidates or obj.get('type')!='AgentMessage':continue
+    phase='question' if obj.get('questions') else obj.get('phase')
+    phases[pair]=phase
+    if pair in chosen or pair in seen or phase not in ('commentary','final_answer','question'):continue
+    seen.add(pair)
+    try:
+     if phase=='question':_,_,body=question_records(a,j,obj,t,key,db,i)
+     else:_,body=match_message(a,j,obj,False,key)
+    except (ValueError,KeyError,IndexError,TypeError):continue
+    others.append(dict(turn=t,item=key,num=ids.index(t)+1,phase=phase,role='assistant',text=excerpt(body)))
+   details.update(others=others,phases=phases,answers=answers)
   def late_tool(r):
    p=r['payload'];item=p.get('item') or {}
    return (r['type']=='event_msg' and p.get('type')=='item_completed'
@@ -360,10 +455,11 @@ class Editor:
     if self.guard and not (directory(self.home,self.guard[1]['id'])/'archive.guard').exists():self.guard=None
     require(not self.guard,'上次会话尚未恢复')
     self.pending=None
-    plan=prepare(self.home,x)
+    details={}
+    plan=prepare(self.home,x,details=details)
     token=uuid.uuid4().hex
     self.pending=(token,x,plan[6],time.monotonic(),hashlib.sha256(plan[1]).digest())
-    return dict(token=token,empty=list(plan[8]),entries=[dict(turn=t,item=m,text=txt[:200],role=r,num=num) for t,m,txt,r,num in plan[6]])
+    return dict(token=token,empty=list(plan[8]),others=details['others'],entries=[dict(turn=t,item=m,text=excerpt(details['answers'].get((t,m),txt)),role=r,num=num,phase=details['phases'].get((t,m))) for t,m,txt,r,num in plan[6]])
    if op=='writeArchived':
     pending,self.pending=self.pending,None
     require(pending and pending[0]==q['token'] and pending[1]==x and time.monotonic()-pending[3]<180,'确认已过期')

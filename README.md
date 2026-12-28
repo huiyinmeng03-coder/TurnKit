@@ -1,15 +1,17 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">by Huiyin · 回音工作室</p>
 <p align="center">Delete individual messages, batch delete or rewind turns in local Codex chats on Windows.</p>
-<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta"><strong>Download v0.6.9 Beta</strong></a> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">Issues</a></p>
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta-fix1"><strong>Download v0.6.9 Beta · Fix 1</strong></a> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">Issues</a></p>
 
 **Windows x64 · GPL-3.0-only · Five interface languages**
 
-## What's new in v0.6.9 Beta
+## What's new in v0.6.9 Beta · Fix 1
 
-- **Fewer Windows sharing conflicts.** Delete and Select now check, back up and edit history while the chat is archived. This reduces error 32 when Codex reopens the chat early. An active writer still blocks the edit.
-- **Last-message deletion.** A late MCP tool completion from another identifiable turn can now be preserved when you empty a turn. Ambiguous ownership still stops the batch.
-- **Return to your place.** If archiving sends you home, TurnKit tries to reopen the same chat by ID and restore the reading position. Switching chats or typing cancels automatic navigation. Successful edits finish in the current session.
+- **Delete an interactive question.** Some questions with options previously failed to match their stored message ID. TurnKit checks the ID, options and delivery receipt. Your answer stays by default and may quote the question. Select the linked answer explicitly to remove it too.
+- **Review related messages.** After you delete a progress update, another one may take its place. The preview labels progress updates, final replies and questions. Expand **Review other messages** to include additional verified items. They start unchecked. Adding items opens a final review of the full selection. TurnKit reports the count after verifying deletion.
+- **Scope.** This fix supports an identifiable single question. Individual questions in a multi-question group and system notices such as usage limits are unsupported.
+
+The safeguards from v0.6.9 remain in place. TurnKit stops if another writer is active, preserves identifiable late tool events from other turns and tries to return to the chat unless you navigate away.
 
 > **Deleting messages after context compaction**  v0.6.9 blocks deletion of messages that predate the most recent Codex context compaction. If a batch includes any such message, the entire batch stops. Select only messages sent after the latest compaction. Segmented history also blocks Delete and Select. Back up important chats first.
 
@@ -40,7 +42,7 @@ Rewind and Trim after use the native history operation without a TurnKit backup.
 
 ## Run on Windows
 
-1. Download the unsigned **TurnKit-0.6.9-beta.exe** from [Releases](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta). Check its SHA-256 against the published checksum. Python is only needed to run from source.
+1. Download the unsigned **TurnKit-0.6.9-beta-fix1.exe** from [Releases](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta-fix1). Check its SHA-256 against the published checksum. Python is only needed to run from source.
 2. Quit Codex completely, including its system tray process. Open TurnKit to launch Codex.
 3. Open an idle local conversation. Check the selection preview before deleting. Do not edit the same chat from multiple windows.
 4. Use the teal **T** tray icon to change languages or open backups. Controls support English, Chinese, Japanese, Korean and Spanish. Some diagnostics use English or Chinese.
@@ -58,14 +60,14 @@ To disable TurnKit, close Codex and launch it normally. Exiting through the tray
 | Windows 10 Pro x64, build 19044 | Packaged self-test passed. Tests used synthetic chats, a local Codex backend and a simulated desktop UI. |
 | Windows 11 x64 | Intended target. **No Windows 11 device or VM test yet.** |
 | Windows ARM64, 32-bit Windows, macOS, Linux | No supported build in this release. |
-| Codex desktop 26.1218.6710.0 | Reference version. The author also verified single and batch deletion on the P3 build used for this release. |
+| Codex desktop 26.1218.6710.0 | Reference version. The author tested interactive questions and progress updates on the local Fix 1 build. |
 
 Requires the Windows chatgpt-desktop.exe app alias. Controls require a matching local thread. Cloud ChatGPT conversations are unsupported. Single-message edits support recognized paginated history under 128 MiB. Internal interfaces and database formats can change with Codex updates.
 
 Run the optional self-test in PowerShell from the download directory. It uses temporary records and a simulated page in headless Edge, independently of the real chat history.
 
 ~~~powershell
-.\TurnKit-0.6.9-beta.exe --check-windows
+.\TurnKit-0.6.9-beta-fix1.exe --check-windows
 ~~~
 
 ## Privacy and recovery
@@ -87,10 +89,10 @@ python test_images.py
 python test_late.py
 python test_tray.py
 python test_ui.py
-python -m PyInstaller --onefile --windowed --name TurnKit-0.6.9-beta --icon turnkit.ico --add-data "turnkit.js;." --add-data "turnkit.ico;." --add-data "pywin32-LICENSE.txt;." start.py
+python -m PyInstaller --onefile --windowed --name TurnKit-0.6.9-beta-fix1 --icon turnkit.ico --add-data "turnkit.js;." --add-data "turnkit.ico;." --add-data "pywin32-LICENSE.txt;." start.py
 ~~~
 
-For additional checks, run `node test_retry.cjs` with Node.js. The optional integration test `python test_backend.py <path-to-codex.exe>` uses a temporary Codex home, a loopback mock model and headless Edge. It requires a compatible Windows Codex app server.
+For additional checks, run `node test_retry.cjs` with Node.js. The optional integration test `python test_backend.py <path-to-codex.exe>` uses a temporary Codex home, a loopback mock model and headless Edge. It requires a compatible Windows Codex app server. Run `test_question.py`, `test_question_pair.py` and `test_backend_extra.py` with the same argument to check question matching, linked answers and progress updates.
 
 ## License and credits
 

@@ -175,11 +175,11 @@
   "Se quitan los adjuntos. Se conservan originales, copias y citas. El chat se archivará y restaurará brevemente."
  ],
  [
-  "TurnKit 0.6.9 β 已加载 · 仅支持本地会话",
-  "TurnKit 0.6.9 β · Local chats only",
-  "TurnKit 0.6.9 β · ローカルのみ",
-  "TurnKit 0.6.9 β · 로컬 전용",
-  "TurnKit 0.6.9 β · Solo chats locales"
+  "TurnKit 0.6.9 Fix 1 β 已加载 · 仅支持本地会话",
+  "TurnKit 0.6.9 Fix 1 β · Local chats only",
+  "TurnKit 0.6.9 Fix 1 β · ローカルのみ",
+  "TurnKit 0.6.9 Fix 1 β · 로컬 전용",
+  "TurnKit 0.6.9 Fix 1 β · Solo chats locales"
  ]
 ].map(row=>[row[0],row]));
  const L=k=>translations.get(k)?.[index]??k;
@@ -249,18 +249,48 @@
   }
   renderTray()
  }
- function confirmHere(title,lines,note){
+ function previewLine(e){
+  const who=e.phase==='answer'?(index===0?'你的关联回答':'Your linked answer'):e.role==='user'?L('你'):e.phase==='question'?(index===0?'交互提问':'Question'):e.phase==='commentary'?(index===0?'助手进度':'Progress'):e.phase==='final_answer'?(index===0?'最终回复':'Final reply'):L('助手');
+  return (index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+who+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))
+ }
+ function confirmHere(title,lines,note,choices=null){
   return new Promise(resolve=>{
    const dlg=document.createElement('dialog');dlg.className='tk-dialog';
    function add(tag,text,parent=dlg){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
    add('strong',title);const body=add('section','');
+   const extras=[];
+   if(choices?.others.length){
+    const count=choices.others.length;
+    const banner=add('div',index===0?'另有 '+count+' 条相关消息。删除后，其中一条可能显示在原位置。':'There are '+count+' related messages. Another may appear in the same place.');
+    banner.className='tk-more-info';dlg.insertBefore(banner,body)
+   }
    for(const l of lines)add('p',l,body);
+   if(choices?.others.length){
+    const details=add('details','',body);body.prepend(details);
+    add('summary',index===0?'查看其他消息 · 默认保留，勾选后一起删除':'Review other messages · Check to include',details);
+    for(const row of choices.others){
+     const label=add('label','',details);
+     const input=add('input','',label);input.type='checkbox';
+     add('span',previewLine(row),label);extras.push([input,row]);
+     input.onchange=()=>{
+      const total=extras.filter(([c])=>c.checked).length;
+      for(const [c] of extras)c.disabled=!c.checked&&total+lines.length>=50;
+      ok.textContent=total?(index===0?'核对 '+(lines.length+total)+' 条':'Review '+(lines.length+total)):L('确认删除')
+     };
+     input.disabled=lines.length>=50
+    }
+   }
    add('small',note);
    const foot=add('footer','');
    function finish(ok){dlg.close();dlg.remove();resolve(ok)}
    dlg.oncancel=e=>{e.preventDefault();finish(false)};
    add('button',L('取消'),foot).onclick=()=>finish(false);
-   add('button',L('确认删除'),foot).onclick=e=>{if(e.isTrusted)finish(true)};
+   const ok=add('button',L('确认删除'),foot);
+   ok.onclick=e=>{
+    if(!e.isTrusted)return;
+    if(choices)choices.extra=extras.filter(([c])=>c.checked).map(([,row])=>row);
+    finish(true)
+   };
    document.body.append(dlg);dlg.showModal()
   })
  }
@@ -444,11 +474,19 @@
  }
  async function single(m,x,ids,check,batch,el){
   const id=x.id;
-  const request={id,ids,targets:(batch?[...picked.values()]:[x]).map(({turn,user,item})=>({turn,user,item}))};
-  const {token,entries,empty=[]}=await ask('preview',request);
-  const keep=ids.filter(t=>!empty.includes(t));
-  const note=empty.length?(index===0?(keep.length?'将移除选空的整轮及其工具记录。':'将清空所有轮次，保留会话和备份。'):(keep.length?'Empty turns and their tool history will be removed. ':'All turns will be cleared. The conversation and backup remain. ')):'';
-  if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(e=>(index===0?'第 ':'#')+e.num+(index===0?' 轮 · ':' · ')+(e.role==='user'?L('你'):L('助手'))+'\n'+(index===0?e.text:e.text.replace(/^【含 (\d+) 张图片，整条删除】/,'[🖼 × $1] '))),note+L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。')))return;
+  const base=batch?[...picked.values()]:[x];
+  const request={id,ids,targets:base.map(({turn,user,item,visible})=>item?{turn,user,item}:{turn,user,visible})};
+  let entries,token,keep,empty,others;
+  for(let step=0;step<2;step++){
+   ({token,entries,empty=[],others=[]}=await ask('preview',request));
+   keep=ids.filter(t=>!empty.includes(t));
+   const notice=entries.some(e=>e.phase==='question')?(index===0?'删除提问和选项。未选中的回答会保留，其中可能引用问题原文。':'Unselected answers remain and may quote the question. '):'';
+   const note=empty.length?(index===0?(keep.length?'将移除选空的整轮及其工具记录。':'将清空所有轮次，保留会话和备份。'):(keep.length?'Empty turns and their tool history will be removed. ':'All turns will be cleared. The conversation and backup remain. ')):'';
+   const choices=step===0?{others,extra:[]}:null;
+   if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(previewLine),notice+note+L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。'),choices))return;
+   if(!choices?.extra.length)break;
+   request.targets.push(...choices.extra.map(({turn,item,role})=>({turn,item,user:role==='user'})))
+  }
   await check();
   if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('会话已变化');
   const restoreView=remember(id,entries),finishProgress=progress(batch?[...picked.values()]:[x]);
@@ -500,6 +538,8 @@
    if(JSON.stringify(await list(m,id))!==JSON.stringify(keep))fail('请重新打开会话核对轮次');
    const expected=await verifyItems(m,id,entries.filter(e=>!empty.includes(e.turn)));
    await reconcile(m,id,expected,empty);
+   const count=others.length;
+   show(index===0?'已删除 '+entries.length+' 条。'+(count?'另有 '+count+' 条相关消息保留。':''):'Deleted '+entries.length+'.'+(count?' Other messages kept: '+count+'.':''));
   }catch(e){
    // A lost archive reply can still mean the file moved. Check the actual state.
    if(guarded&&!archived&&!restored){
@@ -516,6 +556,7 @@
  const style=document.createElement('style');
  style.textContent='.tk-bar{display:flex;gap:3px;width:max-content;max-width:100%;flex-wrap:wrap;align-items:center;margin:6px 0 12px;padding:2px;border:1px solid color-mix(in srgb,currentColor 17%,transparent);border-radius:13px;background:color-mix(in srgb,Canvas 92%,transparent);color:CanvasText;font:12px system-ui;position:relative;z-index:2}.tk-bar button{padding:4px 9px;cursor:pointer;border-radius:10px;color:inherit}.tk-bar button:hover{background:#7894ac33}.tk-msg{pointer-events:none;position:fixed;bottom:150px;left:50%;transform:translateX(-50%);background:#203042;color:white;padding:12px 18px;max-width:480px;border-radius:14px;z-index:2147483647;font:14px system-ui;box-shadow:0 4px 18px #0002}';
  style.textContent+='.tk-bar button[aria-pressed=true]{background:#087967;color:white}.tk-tray{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:2147483600;box-shadow:0 4px 22px #0003;padding:6px;background:Canvas}.tk-dialog{margin:auto;border:1px solid #8885;border-radius:18px;padding:20px;width:min(430px,90vw);color:CanvasText;background:Canvas;box-shadow:0 12px 45px #0003;font:14px/1.55 system-ui}.tk-dialog::backdrop{background:#0002}.tk-dialog strong{font-size:17px}.tk-dialog section{overflow:auto;max-height:42vh;margin:12px 0}.tk-dialog p{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;background:#8881;border-radius:10px;margin:4px 0}.tk-dialog small{opacity:.76}.tk-dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}.tk-dialog button{padding:6px 14px;cursor:pointer;border-radius:9px;background:#8882}.tk-dialog button:last-child{background:#bf3434;color:white}';
+ style.textContent+='.tk-dialog .tk-more-info{margin-top:10px;padding:8px 10px;border-left:3px solid #15957c;background:#15957c17}.tk-dialog summary{cursor:pointer;padding:10px 0;font-weight:600}.tk-dialog label{display:flex;gap:10px;white-space:pre-wrap;overflow-wrap:anywhere;align-items:flex-start;padding:9px 6px;cursor:pointer;border-top:1px solid #8883}.tk-dialog label:has(:checked){background:#15957c24}.tk-dialog input[type=checkbox]{appearance:auto;flex:none;margin-top:4px;accent-color:#11816e;width:16px;height:16px}';
  document.head.append(style);
  function show(text){
   if(index!==0&&/[一-龥]/.test(text)){
@@ -548,7 +589,20 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
    if(p.hostId&&p.hostId!=='local')return;
    if(valid(id)&&valid(turn))break;
   }
-  if(valid(id)&&valid(turn))return {id,turn,user,item,key:JSON.stringify([id,turn,user,item])}
+  if(valid(id)&&valid(turn)){
+   if(!user){
+    const refs=[item,d.completedResponseItem,d.historyMessageId,el.closest('[data-history-message-id]')?.dataset.historyMessageId];
+    const keys=[...new Set(refs.filter(v=>typeof v==='string'&&v.startsWith('["request_user_input_async",')))];
+    if(keys.length>1)return;
+    if(keys.length===1){
+     let parts;try{parts=JSON.parse(keys[0])}catch{return}
+     if(item&&item!==keys[0]&&item!==parts[1])return;
+     item=keys[0]
+    }
+   }
+   const visible=item?undefined:(el.textContent||'').trim().slice(0,16000);
+   return {id,turn,user,item,visible,key:JSON.stringify([id,turn,user,item,...(item?[]:[visible])])}
+  }
  }
  const fail=t=>{throw Error(t)};
  async function list(m,id){
@@ -645,5 +699,5 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
  }
  let timer;
  const observer=new MutationObserver(()=>{if(!timer)timer=setTimeout(()=>{timer=null;scan()},180)});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-history-message-id','data-local-conversation-user-anchor','data-response-update-turn']});
- scan();show(L('TurnKit 0.6.9 β 已加载 · 仅支持本地会话'));return 'installed'
+ scan();show(L('TurnKit 0.6.9 Fix 1 β 已加载 · 仅支持本地会话'));return 'installed'
 })()
