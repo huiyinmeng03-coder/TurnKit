@@ -18,3 +18,6 @@
 !/docs/
 !/docs/images/
 !/docs/images/*.png
+!/test_backend.py
+!/test_late.py
+!/test_retry.cjs

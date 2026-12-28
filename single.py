@@ -55,14 +55,14 @@ def columns(db,table,fields):
  actual={r[1] for r in db.execute('pragma table_info('+table+')')}
  require(set(fields.split())<=actual,'数据库结构不兼容')
 
-def source(home,i):
+def source(home,i,archived=False):
  require(str(uuid.UUID(i))==i)
  with closing(sqlite3.connect(dbfile(home,'state_5.sqlite')+'?mode=ro',uri=True,timeout=.3)) as db:
   columns(db,'threads','id rollout_path history_mode archived source')
-  rows=db.execute("select rollout_path from threads where id=? and history_mode='paginated' and archived=0 and source in ('vscode','cli','appServer')",(i,)).fetchall()
+  rows=db.execute("select rollout_path from threads where id=? and history_mode='paginated' and archived=? and source in ('vscode','cli','appServer')",(i,int(archived))).fetchall()
  require(len(rows)==1,'仅支持本地分页聊天')
  f=Path(rows[0][0].removeprefix("\\\\?\\")).resolve(strict=True)
- require(f.is_relative_to(home/'sessions') and f.name.endswith(i+'.jsonl') and f.is_file() and f.stat().st_nlink==1 and 0<f.stat().st_size<128*1024**2)
+ require(f.is_relative_to(home/('archived_sessions' if archived else 'sessions')) and f.name.endswith(i+'.jsonl') and f.is_file() and f.stat().st_nlink==1 and 0<f.stat().st_size<128*1024**2)
  return f
 
 def digest(data):return hashlib.sha256(data).hexdigest()
@@ -158,17 +158,18 @@ def check_schema(db):
  for sql, in db.execute("select sql from sqlite_master where type='trigger' and tbl_name in ('thread_turns','thread_items','thread_history_projection_state')"):
   require(' '.join(sql.split())==allowed,'索引结构未知')
 
-def prepare(home,x):
+def prepare(home,x,archived=False):
  i=x['id']; targets=x.get('targets') or [x]
  require(1<=len(targets)<=50,'一次最多选择 50 条')
  turn=targets[0]['turn']
  require(all(str(uuid.UUID(v))==v for v in [i,turn]))
- f=source(home,i)
+ f=source(home,i,archived)
  require(not any(directory(home,i).glob('*.pending')),'存在未完成恢复')
  raw=f.read_bytes()
  lines=raw.splitlines(keepends=True)
  require(raw.endswith(b'\n'))
  a=[json.loads(l) for l in lines]
+ require('history_base' not in a[0]['payload'],'历史已分段，未修改')
  require(a[0]['type']=='session_meta' and a[0]['payload']['id']==i)
  with closing(sqlite3.connect(dbfile(home,'thread_history_1.sqlite')+'?mode=ro',uri=True)) as db:
   check_schema(db)
@@ -207,21 +208,60 @@ def prepare(home,x):
    if counts[turn]==total:empty.add(turn)
    removed.update([z,n])
    messages.append((turn,item,text,role,ids.index(turn)+1))
+  def late_tool(r):
+   p=r['payload'];item=p.get('item') or {}
+   return (r['type']=='event_msg' and p.get('type')=='item_completed'
+           and item.get('type')=='McpToolCall' and bool(item.get('id')))
   for tid in empty:
    starts=[k for k,r in enumerate(a) if r['type']=='event_msg' and r['payload'].get('type')=='task_started' and r['payload'].get('turn_id')==tid]
    require(len(starts)==1,'无法确认整轮起点')
    start=starts[0]
    end=next((k for k in range(start+1,len(a)) if a[k]['type']=='event_msg' and a[k]['payload'].get('type') in ('task_started','task_complete','turn_aborted')),None)
    require(end is not None and a[end]['payload'].get('type')!='task_started' and a[end]['payload'].get('turn_id')==tid,'无法确认整轮终点')
-   require(all(a[k]['payload'].get('turn_id') in (None,tid) for k in range(start,end+1)),'轮次交错，已停止')
+   # Late tool events may land inside a later turn, even after its owner finished.
+   # Keep foreign events byte-for-byte unless their owner is also being removed.
+   for k in range(start,end+1):
+    r=a[k];p=r['payload'];owner=p.get('turn_id')
+    if owner in (None,tid):continue
+    require(owner in ids and late_tool(r),'交错记录归属无法核实，未修改')
+
    for k in range(start,end+1):
     rec=a[k];payload=rec['payload']
+    if payload.get('turn_id') not in (None,tid):continue
     if rec['type']=='response_item' and (payload.get('role') in ('system','developer') or payload.get('type')=='additional_tools'):continue
     removed.add(k)
+  if empty:
+   for k,r in enumerate(a):
+    if k not in removed and r['payload'].get('turn_id') in empty and late_tool(r):removed.add(k)
  new=b''.join(l for j,l in enumerate(lines) if j not in removed)
  return (f,raw,new,i,messages[0][0],messages[0][1],messages,removed,empty)
 
-def apply(home,plan):
+from contextlib import contextmanager
+@contextmanager
+def no_writer(path):
+ # Allow readers and atomic rename, deny any overlapping writer including an append-only handle.
+ kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+ create=kernel.CreateFileW
+ create.argtypes=[ctypes.c_wchar_p,ctypes.c_uint32,ctypes.c_uint32,ctypes.c_void_p,ctypes.c_uint32,ctypes.c_uint32,ctypes.c_void_p]
+ create.restype=ctypes.c_void_p
+ deadline=time.monotonic()+3
+ while True:
+  handle=create(str(path),0x80000000,5,None,3,0x80,None)
+  if handle!=ctypes.c_void_p(-1).value:break
+  code=ctypes.get_last_error()
+  if code!=32:raise ctypes.WinError(code)
+  if time.monotonic()>=deadline:raise ValueError('写入锁冲突（32），本次未修改。')
+  time.sleep(.05)
+ try:yield
+ finally:kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+def apply(home,plan,*,archived=False):
+ with no_writer(plan[0]):
+  require(source(home,plan[3],archived)==plan[0],'会话路径已变化')
+  return apply_locked(home,plan)
+
+def apply_locked(home,plan):
  f,raw,new,i,turn,item,*_=plan
  require(f.read_bytes()==raw,'聊天已更新，未修改')
  stamp=uuid.uuid4().hex
@@ -269,6 +309,8 @@ def apply(home,plan):
    save(journal,record)
    # ReplaceFileW saves the previous file in the same atomic operation.
    replace=ctypes.WinDLL('kernel32',use_last_error=True).ReplaceFileW
+   # A rename to a different location invalidates the plan, even with identical bytes.
+   require(f.exists() and f.stat().st_nlink==1 and f.read_bytes()==raw,'提交前记录已变化')
    if not replace(str(f),str(tmp),str(backup),0,None,None):raise ctypes.WinError(ctypes.get_last_error())
    try:
     require(backup.read_bytes()==raw,'文件同时发生变化，已停止')
@@ -286,34 +328,52 @@ def apply(home,plan):
 class Editor:
  def __init__(self):
   self.pending=None
+  self.guard=None
   self.home=Path(os.getenv('CODEX_HOME') or Path.home()/'.codex').resolve()
  def request(self,q):
   import time
   try:
    x=q['x'];op=q['op']
+   if op in ('location','restored','writeArchived'):
+    require(self.guard is not None and self.guard==(q['token'],x),'操作已失效')
+   if op=='location':
+    with closing(sqlite3.connect(dbfile(self.home,'state_5.sqlite')+'?mode=ro',uri=True)) as db:
+     rows=db.execute('select archived,rollout_path from threads where id=?',(x['id'],)).fetchall()
+    require(len(rows)==1 and rows[0][0] in (0,1),'无法核对归档状态')
+    archived,path=rows[0]
+    path=source(self.home,x['id'],bool(archived))
+    require(path.is_relative_to(self.home/('archived_sessions' if archived else 'sessions')) and path.name.endswith(x['id']+'.jsonl') and path.is_file(),'归档路径未同步')
+    return dict(archived=bool(archived))
    if op=='guard':
     require(self.pending and self.pending[0]==q['token'] and self.pending[1]==x)
     d=directory(self.home,x['id']);d.mkdir(exist_ok=True,parents=True)
     with (d/'archive.guard').open('xb') as f:f.write(b'TurnKit 062');f.flush();os.fsync(f.fileno())
+    self.guard=(q['token'],x)
     return dict(ok=True)
    if op=='restored':
-    require(self.pending and self.pending[0]==q['token'] and self.pending[1]==x)
     source(self.home,x['id'])
     (directory(self.home,x['id'])/'archive.guard').unlink(missing_ok=True)
+    self.pending=None
+    self.guard=None
     return dict(ok=True)
    if op=='preview':
+    if self.guard and not (directory(self.home,self.guard[1]['id'])/'archive.guard').exists():self.guard=None
+    require(not self.guard,'上次会话尚未恢复')
     self.pending=None
     plan=prepare(self.home,x)
     token=uuid.uuid4().hex
     self.pending=(token,x,plan[6],time.monotonic(),hashlib.sha256(plan[1]).digest())
     return dict(token=token,empty=list(plan[8]),entries=[dict(turn=t,item=m,text=txt[:200],role=r,num=num) for t,m,txt,r,num in plan[6]])
-   if op=='write':
+   if op=='writeArchived':
     pending,self.pending=self.pending,None
     require(pending and pending[0]==q['token'] and pending[1]==x and time.monotonic()-pending[3]<180,'确认已过期')
-    plan=prepare(self.home,x)
+    guard=directory(self.home,x['id'])/'archive.guard'
+    require(guard.read_bytes()==b'TurnKit 062','临时归档未核实')
+    plan=prepare(self.home,x,archived=True)
     require(pending[2]==plan[6] and pending[4]==hashlib.sha256(plan[1]).digest(),'选中的消息已变化')
-    apply(self.home,plan)
+    apply(self.home,plan,archived=True)
     return dict(ok=True)
    raise ValueError('请求未知')
   except ValueError as e:return dict(error=str(e)[:120])
+  except OSError as e:return dict(error='系统文件操作失败，错误码 '+str(getattr(e,'winerror',None) or e.errno))
   except Exception as e:return dict(error='本地记录暂不可用，请重新打开聊天核对。'+type(e).__name__)

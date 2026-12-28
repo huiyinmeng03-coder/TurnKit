@@ -41,6 +41,15 @@ def main():
  if len(sys.argv)>1 and sys.argv[1]=='--check-windows':
   import windows_check
   sys.exit(windows_check.run())
+ if sys.argv[1:]==['--selftest']:
+  import tray,single
+  base=Path(__file__).resolve().parent
+  assert (base/'turnkit.ico').is_file()
+  js=(base/'turnkit.js').read_text(encoding='utf8')
+  assert js.index("move('thread/archive'") < js.index("ask('writeArchived'") < js.index("move('thread/unarchive'") < js.index('returnStarted=true;returnChat(true)')
+  assert '0.6.9 β' in js and 'writeArchived' in single.Editor.request.__code__.co_consts
+  assert callable(single.no_writer)
+  return
  if sys.argv[1:]==['--test-tray']:
   import test_tray
   return
@@ -110,8 +119,12 @@ def monitor(p,js,tray,editor,info):
     # Keep the anonymous pipe alive until the desktop app exits.
     p.p.wait();return
   if cycle==35 and not loaded:info('此版本的本地接口未就绪。','Local Codex interfaces unavailable. Check compatibility.')
-  time.sleep(.09 if loaded else 1)
+  time.sleep(.02 if busy else .09 if loaded else 1)
 if __name__=='__main__':
+ if sys.argv[1:]==['--selftest']:
+  try:main()
+  except Exception:sys.exit(1)
+  sys.exit(0)
  try:main()
  except (EOFError,BrokenPipeError):pass
  except Exception as e:alert('TurnKit startup error / 启动失败 '+type(e).__name__)

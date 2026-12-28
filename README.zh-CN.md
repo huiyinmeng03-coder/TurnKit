@@ -1,11 +1,17 @@
 <h1 align="center">TurnKit</h1>
 <p align="center">回音工作室出品</p>
 <p align="center">Windows 版 Codex 本地会话管理 · 单条删除、批量删除与对话撤回</p>
-<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta"><strong>下载 v0.6.5 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta"><strong>下载 v0.6.9 Beta</strong></a> · <a href="README.md">English</a> · <a href="https://github.com/huiyinmeng03-coder/TurnKit/issues">反馈问题</a></p>
 
 **Windows x64 · GPL-3.0-only · 五种界面语言**
 
-> **上下文压缩后的删除限制**　如果 Codex 在所选消息之后压缩过上下文，v0.6.5 会停止删除该消息。多选时，只要包含这类消息，整批都不会删除。可以只选择最近一次压缩之后的消息。请先备份重要聊天。
+## v0.6.9 Beta 更新
+
+- **减少写入锁冲突。** 单删和多选现在先临时归档，在核对文件和索引、完成备份与写入后再恢复会话。这能减少客户端抢先打开文件造成的错误 32。其他程序持续写入时，TurnKit 仍会停止操作。
+- **可以删除更多轮次的最后一条消息。** 如果上一轮的工具完成记录（MCP）晚到，且能确定所属轮次，删除当前轮时会保留未删轮次的工具记录。归属不明时整批停止。
+- **尽量回到原来的阅读位置。** 如果归档时跳到首页，TurnKit 会尝试按会话编号返回。手动切换聊天或开始输入时会停止自动返回。正常删除当次完成，无需下次启动再次确认。
+
+> **上下文压缩后的删除限制**　如果 Codex 在所选消息之后压缩过上下文，v0.6.9 会停止删除该消息。多选时，只要包含这类消息，整批都不会删除。可以只选择最近一次压缩之后的消息。若会话历史已分段，单删和多选也会停止。请先备份重要聊天。
 
 > **Windows 11 尚未实机测试。** 这是独立开发的测试版，会修改本地聊天记录。请先备份重要内容，在不重要的聊天里试用。
 
@@ -34,7 +40,7 @@
 
 ## 开始使用
 
-1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.5-beta)下载 **TurnKit-0.6.5-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
+1. 从[发布页](https://github.com/huiyinmeng03-coder/TurnKit/releases/tag/v0.6.9-beta)下载 **TurnKit-0.6.9-beta.exe**。程序未签名，建议对照发布页的 SHA-256 校验。运行无需 Python。
 2. 从系统托盘完全退出 Codex，再双击 TurnKit。打开空闲的本地会话，核对预览后再确认。
 3. 点击 Windows 右下角的绿色 **T** 图标切换语言或打开备份目录。默认跟随 Windows，支持中文、英语、日语、韩语和西班牙语。
 
@@ -53,6 +59,6 @@
 
 TurnKit 通过本地调试管道加载界面，拥有较高的应用访问权限。请仅使用可信来源。单删和多选会替换聊天文件并更新 SQLite 索引。不要在多个窗口同时编辑。异常中断时请保留备份，重新启动并检查已归档聊天。自动恢复仅适用于校验通过的情况。
 
-备份含原文，默认保存在 `%USERPROFILE%\.codex	urnkit-recovery`，也会跟随自定义 CODEX_HOME。启动时清理满 7 天的新版托管备份，超过 500 MiB 时优先清理较早的文件。最近 24 小时、旧版、已修改或待恢复的备份可能保留。原始图片、其他消息中的引用和独立记忆仍可能存在。
+单删与多选每次写入都会保留一份删除前的会话文件。后续聊天写入当前记录，关闭应用不会追加到旧备份。备份含原文，默认保存在 `%USERPROFILE%\.codex\turnkit-recovery`，也会跟随自定义 CODEX_HOME。启动时清理满 7 天的新版托管备份，超过 500 MiB 时优先清理较早的文件。最近 24 小时、旧版、已修改或待恢复的备份可能保留。单删和多选会删除匹配的消息事件及模型历史条目。原始图片、摘要、其他消息中的引用和独立记忆仍可能存在。无法保证清除所有副本或节省固定数量的 token。
 
 [反馈问题](https://github.com/huiyinmeng03-coder/TurnKit/issues)时请附 Windows 与 Codex 版本及脱敏复现步骤，不要上传聊天、数据库、备份或凭证。构建步骤见[英文说明](README.md)。本项目与 OpenAI 无隶属关系，采用 [GPL-3.0-only](LICENSE)。另见 [pywin32 许可声明](pywin32-LICENSE.txt)。

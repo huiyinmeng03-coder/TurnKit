@@ -40,7 +40,18 @@ def test(batch,probe=None):
   res=ed.request(dict(op='preview',x=x));assert 'token' in res,res
   assert '1 张图片' in res['entries'][0]['text']
   if batch:assert '2 张图片' in res['entries'][1]['text']
-  assert ed.request(dict(op='write',x=x,token=res['token']))=={'ok':True}
+  def request(op):return ed.request(dict(op=op,x=x,token=res['token']))
+  assert request('guard')=={'ok':True}
+  def move(src,dst,archive):
+   dst.parent.mkdir(exist_ok=True)
+   src.rename(dst)
+   db=sqlite3.connect(home/'state_5.sqlite')
+   db.execute('update threads set archived=?,rollout_path=?',(archive,str(dst)));db.commit();db.close()
+  arch=home/'archived_sessions'/f.name
+  move(f,arch,1)
+  assert request('writeArchived')=={'ok':True}
+  move(arch,f,0)
+  assert request('restored')=={'ok':True}
   assert [json.loads(l) for l in f.read_bytes().splitlines()]==expected
 if __name__=='__main__':
  for mode in (False,True):test(mode)
