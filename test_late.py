@@ -14,6 +14,9 @@ def check(home,i,f,x,editor):
  for tid in ids:
   indexes=[j for j,l in enumerate(lines) if json.loads(l)['payload'].get('turn_id')==tid and json.loads(l)['payload'].get('type') in ('task_started','task_complete')]
   db.execute('update thread_turns set rollout_byte_offset=?,rollout_end_byte_offset=? where turn_id=?',(sum(map(len,lines[:indexes[0]])),sum(map(len,lines[:indexes[1]+1])),tid))
+ other=uid()
+ for table in ('thread_items','thread_turns','thread_history_projection_state'):
+  db.execute('insert into '+table+' (thread_id) values (?)',(other,))
  db.commit()
  plan=prepare(home,x)
  assert plan[2].count(extra)==2 and t in plan[8]
@@ -24,11 +27,15 @@ def check(home,i,f,x,editor):
  assert f.read_bytes()==raw
  backup=apply(home,plan)
  assert backup.read_bytes()==raw and f.read_bytes()==plan[2]
- for tid,pos in db.execute('select turn_id,rollout_byte_offset from thread_turns'):
-  assert json.loads(plan[2][pos:].splitlines()[0])['payload']['turn_id']==tid
- assert db.execute('select count(*) from thread_turns').fetchone()[0]==4-len(x['targets'])
+ # RC6 invalidates the edited thread and lets the app server rebuild its index.
+ for table in ('thread_items','thread_turns','thread_history_projection_state'):
+  assert not db.execute('select 1 from '+table+' where thread_id=?',(i,)).fetchall()
+  assert db.execute('select count(*) from '+table+' where thread_id=?',(other,)).fetchone()==(1,)
+ kept=[json.loads(line)['payload'] for line in f.read_bytes().splitlines()]
+ assert [v['turn_id'] for v in kept if v.get('type')=='task_started']==[tid for tid in ids if tid not in plan[8]]
+ assert f.read_bytes().count(extra)==2
  db.close()
  with f.open('ab') as stream:stream.write(b'{}\n')
  assert backup.read_bytes()==raw
 for batch in (False,True):test(batch,check)
-print('PASS last item, late MCP, single and batch, offsets, lock, append')
+print('PASS last item, late MCP, single and batch, index isolation, lock, append')

@@ -122,7 +122,8 @@ def run_ui():
     click('.tk-tray button',1)
    else:click('.row+.tk-bar button:nth-child(2)')
    steps=[];started=None
-   for _ in range(150):
+   deadline=time.monotonic()+35
+   while time.monotonic()<deadline:
     time.sleep(.02)
     r=ev("({q:queue.shift(),state:window.__turnKit.sync('zh',false),dialog:!!document.querySelector('dialog'),error:document.querySelector('.tk-msg')?.textContent})")
     assert not r.get('error') or r['error'].startswith('已删除 '),(r['error'],steps)
@@ -151,7 +152,7 @@ def run_ui():
    ev('document.querySelector(".tk-msg")?.remove()')
    print(n,steps)
    assert steps.index('thread/archive')<steps.index('writeArchived')<steps.index('thread/unarchive')
-   assert 'history' in steps
+   assert steps.count('history')>=2 and steps.count('writeArchived')==1
    after=path().read_bytes()
    bak=next(b for b in tk.directory(h,i).glob('*.bak') if b.read_bytes()==before)
    assert after!=before

@@ -24,3 +24,13 @@
 !/test_backend_extra.py
 !/test_question.py
 !/test_question_pair.py
+!/test_interleaved.py
+!/history_map.py
+!/test_acceptance.py
+!/test_progress_rows.py
+
+!/portable/
+!/portable/Intro.cs
+!/portable/build.py
+!/portable/test_intro.py
+!/portable/使用说明.txt

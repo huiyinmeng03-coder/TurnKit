@@ -3,8 +3,7 @@ import hashlib,json,sqlite3,os,uuid,ctypes
 from pathlib import Path
 from contextlib import closing
 
-def require(ok,msg='记录格式不匹配，未修改'):
- if not ok:raise ValueError(msg)
+from history_map import History, background_event, message_index, owner, require
 
 def dbfile(home,name):
  prefix=name.rsplit('_',1)[0]
@@ -14,7 +13,7 @@ def dbfile(home,name):
  require(p.parent==home)
  return p.as_uri()
 
-def match_message(a,n,msg,user,item):
+def match_message(a,n,msg,user,item,history=None):
  role='user' if user else 'assistant'
  parts=msg['content']
  images=[v for v in parts if v['type'] in ('local_image','image')]
@@ -22,9 +21,24 @@ def match_message(a,n,msg,user,item):
  require(len(images)+len(texts)==len(parts) and len(texts)<=1 and (user or not images),'仅支持文字及用户发送的图片消息')
  text=texts[0] if texts else ''
  require(text.strip() or images,'空消息无法定位')
- z=n-1 if user else n+1
- if user and a[z]['type']=='response_item' and a[z]['payload'].get('role')=='developer':
-  z-=1
+ tid=a[n]['payload'].get('turn_id')
+ if not user and history:
+  z=history.reply(tid,item)
+  if history.owners[z] is None:
+   require(z>n and not any(r['type']=='event_msg' and r['payload'].get('type') in
+           ('task_started','task_complete','turn_aborted') for r in a[n+1:z]),'缺少助手回复的轮次凭据')
+ else:
+  step=-1 if user else 1
+  z=n+step
+  while 0<=z<len(a):
+   r=a[z];p=r['payload']
+   if (background_event(r) or r['type'] in ('token_usage_record','world_state') or
+       (r['type']=='event_msg' and p.get('type')=='token_count') or
+       (user and r['type']=='response_item' and p.get('role')=='developer')):
+    z+=step
+   else:break
+ require(0<=z<len(a),'缺少对应的模型消息，未修改')
+ require(owner(a[z]) in (None,tid),'消息所属轮次不符，未修改')
  rep=a[z]['payload']
  require(a[z]['type']=='response_item' and rep['type']=='message' and rep['role']==role and (user or rep.get('id')==item),'无法匹配模型输入，已停止')
  data=rep['content']
@@ -195,9 +209,9 @@ def question_records(a,n,msg,tid,key,db,i):
  require(not any(r['type']=='event_msg' and r['payload'].get('type') in ('task_started','task_complete','turn_aborted') for r in a[start:end]),err)
  return start,end,text
 
-def linked_answer(a,j,msg,questions):
+def linked_answer(a,j,msg,questions,history=None):
  # Only offer standalone replies quoting exactly one selected question.
- _,txt=match_message(a,j,msg,True,msg['id'])
+ _,txt=match_message(a,j,msg,True,msg['id'],history)
  tag='<send_user_message_question_reply>';end='</send_user_message_question_reply>'
  clean=txt.strip()
  if not clean.startswith(tag) or not clean.endswith(end):return
@@ -226,11 +240,13 @@ def prepare(home,x,archived=False,details=None):
  require('history_base' not in a[0]['payload'],'历史已分段，未修改')
  require(a[0]['type']=='session_meta' and a[0]['payload']['id']==i)
  with closing(sqlite3.connect(dbfile(home,'thread_history_1.sqlite')+'?mode=ro',uri=True)) as db:
+  db.execute('begin')
   check_schema(db)
   proj=db.execute('select next_rollout_byte_offset from thread_history_projection_state where thread_id=?',(i,)).fetchone()
   require(proj==(len(raw),),'会话索引正在更新，请稍后重试')
   ids=[r[0] for r in db.execute('select turn_id from thread_turns where thread_id=? order by rollout_ordinal',(i,))]
   require(ids==x['ids'] and turn in ids,'会话已变化，请重试')
+  history=History(a,db,i,ids)
   removed=set();messages=[];counts={};empty=set();questions={}
   for target in targets:
    turn=target['turn']
@@ -238,17 +254,23 @@ def prepare(home,x,archived=False,details=None):
    x=target
    role='user' if x['user'] else 'assistant'
    kind='userMessage' if x['user'] else 'agentMessage'
-   rows=db.execute('select rollout_ordinal,item_id from thread_items where thread_id=? and turn_id=? and item_type=?',(i,turn,kind)).fetchall()
+   rows=history.by_turn[turn]
    hint=f'第 {ids.index(turn)+1} 轮，第 {len(messages)+1} 个选择：'
    source_key,compound=request_key(x,hint)
-   found=[r for r in rows if r[1]==source_key]
-   if not found and not x.get('item') and len(rows)==1 and x.get('visible'):found=rows
-   require(len(found)==1,hint+'没有匹配的普通消息编号，未删除。系统提示不支持单删。')
-   _,item=found[0]
-   indices=[j for j,r in enumerate(a) if r['type']=='event_msg' and r['payload'].get('type')=='item_completed' and r['payload'].get('turn_id')==turn and r['payload']['item'].get('id')==item]
-   require(len(indices)==1)
+   require(source_key is None or isinstance(source_key,str),hint+'编号格式错误')
+   if source_key:
+    item=history.resolve(db,turn,x['user'],source_key,x.get('refs',[]))
+   else:
+    choices=[key for key,k in rows.items() if k==kind]
+    require(len(choices)==1 and x.get('visible'),hint+'缺少唯一编号，整批未删')
+    item=choices[0]
+   require(rows.get(item)==kind,hint+'消息编号或角色不匹配，整批未删')
+   indices=history.events[turn,item]
+   require(len(indices)==1,hint+'原记录不唯一，整批未删')
    n=indices[0]
    evt=a[n]['payload'];msg=evt['item']
+   require(evt.get('thread_id',i)==i and a[n].get('ordinal',history.ordinals[turn,item])==history.ordinals[turn,item],
+           hint+'消息索引与记录不一致，未修改')
    require(evt['type']=='item_completed' and evt['turn_id']==turn and msg['id']==item and msg['type'].lower()==kind.lower())
    if compound or msg.get('questions'):
     require(source_key==item and not x['user'],hint+'无法确认提问编号，未修改')
@@ -256,20 +278,18 @@ def prepare(home,x,archived=False,details=None):
     removed.add(receipt)
     questions[item]=msg['questions'][0]['title']
    else:
-    z,text=match_message(a,n,msg,x['user'],item)
+    z,text=match_message(a,n,msg,x['user'],item,history)
    if not x.get('item'):
     require(' '.join(text.split())==' '.join(x['visible'].split()) and text.strip(),hint+'正文无法核对，未删除')
-   require(not any(r['type']=='compacted' or r['payload'].get('type') in ('thread_rolled_back','context_compacted','compaction') for r in a[min(z,n):]),'后续有压缩或回退记录，无法保证彻底移除')
-   for k in range(n+1,len(a)):
+   require(history.last_barrier<min(z,n),'后续有压缩或回退记录，无法保证彻底移除')
+   for k in history.ends[turn]:
     e=a[k]['payload']
-    if e.get('type')=='task_started':break
     if e.get('type')=='task_complete' and e.get('turn_id')==turn and not x['user'] and e.get('last_agent_message')==text and db.execute('select final_agent_item_id from thread_turns where thread_id=? and turn_id=?',(i,turn)).fetchone()==(item,):
      e['last_agent_message']=None
      lines[k]=(json.dumps(a[k],ensure_ascii=False,separators=(',',':'))+'\n').encode()
-   require(n not in removed,'重复选择了同一条消息')
+   require(n not in removed and z not in removed,'重复选择或正文归属冲突，整批未删')
    counts[turn]=counts.get(turn,0)+1
-   total=db.execute("select count(*) from thread_items where thread_id=? and turn_id=? and item_type in ('userMessage','agentMessage')",(i,turn)).fetchone()[0]
-   if counts[turn]==total:empty.add(turn)
+   if counts[turn]==len(rows):empty.add(turn)
    removed.update([z,n])
    messages.append((turn,item,text,role,ids.index(turn)+1))
   if details is not None:
@@ -284,7 +304,7 @@ def prepare(home,x,archived=False,details=None):
     obj=p.get('item') or {};t=p.get('turn_id');key=obj.get('id')
     pair=(t,key)
     if questions and t in ids and obj.get('type')=='UserMessage' and key:
-     try:answer=linked_answer(a,j,obj,questions)
+     try:answer=linked_answer(a,j,obj,questions,history)
      except (ValueError,IndexError,TypeError,KeyError):continue
      if answer is not None and db.execute("select 1 from thread_items where thread_id=? and turn_id=? and item_id=? and item_type='userMessage'",(i,t,key)).fetchone():
       answers[pair]=answer;phases[pair]='answer'
@@ -299,37 +319,14 @@ def prepare(home,x,archived=False,details=None):
     seen.add(pair)
     try:
      if phase=='question':_,_,body=question_records(a,j,obj,t,key,db,i)
-     else:_,body=match_message(a,j,obj,False,key)
+     else:_,body=match_message(a,j,obj,False,key,history)
     except (ValueError,KeyError,IndexError,TypeError):continue
     others.append(dict(turn=t,item=key,num=ids.index(t)+1,phase=phase,role='assistant',text=excerpt(body)))
-   details.update(others=others,phases=phases,answers=answers)
-  def late_tool(r):
-   p=r['payload'];item=p.get('item') or {}
-   return (r['type']=='event_msg' and p.get('type')=='item_completed'
-           and item.get('type')=='McpToolCall' and bool(item.get('id')))
-  for tid in empty:
-   starts=[k for k,r in enumerate(a) if r['type']=='event_msg' and r['payload'].get('type')=='task_started' and r['payload'].get('turn_id')==tid]
-   require(len(starts)==1,'无法确认整轮起点')
-   start=starts[0]
-   end=next((k for k in range(start+1,len(a)) if a[k]['type']=='event_msg' and a[k]['payload'].get('type') in ('task_started','task_complete','turn_aborted')),None)
-   require(end is not None and a[end]['payload'].get('type')!='task_started' and a[end]['payload'].get('turn_id')==tid,'无法确认整轮终点')
-   # Late tool events may land inside a later turn, even after its owner finished.
-   # Keep foreign events byte-for-byte unless their owner is also being removed.
-   for k in range(start,end+1):
-    r=a[k];p=r['payload'];owner=p.get('turn_id')
-    if owner in (None,tid):continue
-    require(owner in ids and late_tool(r),'交错记录归属无法核实，未修改')
-
-   for k in range(start,end+1):
-    rec=a[k];payload=rec['payload']
-    if payload.get('turn_id') not in (None,tid):continue
-    if rec['type']=='response_item' and (payload.get('role') in ('system','developer') or payload.get('type')=='additional_tools'):continue
-    removed.add(k)
-  if empty:
-   for k,r in enumerate(a):
-    if k not in removed and r['payload'].get('turn_id') in empty and late_tool(r):removed.add(k)
+   retained={t:[k for k in history.by_turn[t] if (t,k) not in chosen] for t in counts if t not in empty}
+   details.update(others=others,phases=phases,answers=answers,retained=retained)
+  history.clear_turns(empty,removed,match_message)
  new=b''.join(l for j,l in enumerate(lines) if j not in removed)
- return (f,raw,new,i,messages[0][0],messages[0][1],messages,removed,empty)
+ return (f,raw,new,i,messages[0][0],messages[0][1],messages,removed,empty,history.messages)
 
 from contextlib import contextmanager
 @contextmanager
@@ -372,33 +369,12 @@ def apply_locked(home,plan):
     stream.write(new);stream.flush();os.fsync(stream.fileno())
    db.execute('begin immediate')
    require(db.execute('select next_rollout_byte_offset from thread_history_projection_state where thread_id=?',(i,)).fetchone()==(len(raw),))
-   require(db.execute('select 1 from thread_items where thread_id=? and turn_id=? and item_id=?',(i,turn,item)).fetchone())
+   require(message_index(db,i)==plan[9],'提交前消息索引已变化，整批未删')
    require(f.read_bytes()==raw,'聊天已更新，未修改')
-   offsets={0:0};old=pos=0
-   lines=iter(new.splitlines(keepends=True))
-   for j,line in enumerate(raw.splitlines(keepends=True)):
-    old+=len(line)
-    if j not in plan[7]:pos+=len(next(lines))
-    offsets[old]=pos
-   require(pos==len(new))
-   turns=db.execute('select turn_id,rollout_byte_offset,rollout_end_byte_offset,first_user_item_id,final_agent_item_id from thread_turns where thread_id=?',(i,)).fetchall()
-   require(turns)
-   for tid,key,*_ in plan[6]:
-    require(db.execute('delete from thread_items where thread_id=? and turn_id=? and item_id=?',(i,tid,key)).rowcount==1)
-   for tid,start,end,first,last in turns:
-    if tid in plan[8]:
-     require(not db.execute("select 1 from thread_items where thread_id=? and turn_id=? and item_type in ('userMessage','agentMessage')",(i,tid)).fetchone())
-     db.execute('delete from thread_items where thread_id=? and turn_id=?',(i,tid))
-     require(db.execute('delete from thread_turns where thread_id=? and turn_id=?',(i,tid)).rowcount==1)
-     continue
-    require(start in offsets and (end is None or end in offsets),'索引偏移不兼容')
-    keys={m[1] for m in plan[6] if m[0]==tid}
-    if first in keys:
-     row=db.execute("select item_id from thread_items where thread_id=? and turn_id=? and item_type='userMessage' order by rollout_ordinal limit 1",(i,tid)).fetchone()
-     first=row[0] if row else None
-    if last in keys:last=None
-    db.execute('update thread_turns set rollout_byte_offset=?,rollout_end_byte_offset=?,first_user_item_id=?,final_agent_item_id=? where thread_id=? and turn_id=?',(offsets[start],offsets.get(end),first,last,i,tid))
-   require(db.execute('update thread_history_projection_state set next_rollout_byte_offset=?,items_revision=?,items_revision_byte_offset=? where thread_id=?',(len(new),uuid.uuid4().hex.upper(),len(new),i)).rowcount==1)
+   # Invalidate only this thread. Codex rebuilds its projection from the
+   # committed JSONL; TurnKit no longer patches private index rows by hand.
+   for table in ('thread_items','thread_turns','thread_history_projection_state'):
+    db.execute('delete from '+table+' where thread_id=?',(i,))
    journal=backup.with_suffix('.pending')
    record=dict(before=digest(raw),after=digest(new),time=time.time(),size=len(raw))
    save(journal,record)
@@ -458,15 +434,15 @@ class Editor:
     details={}
     plan=prepare(self.home,x,details=details)
     token=uuid.uuid4().hex
-    self.pending=(token,x,plan[6],time.monotonic(),hashlib.sha256(plan[1]).digest())
-    return dict(token=token,empty=list(plan[8]),others=details['others'],entries=[dict(turn=t,item=m,text=excerpt(details['answers'].get((t,m),txt)),role=r,num=num,phase=details['phases'].get((t,m))) for t,m,txt,r,num in plan[6]])
+    self.pending=(token,x,plan[6],time.monotonic(),hashlib.sha256(plan[1]).digest(),plan[9])
+    return dict(token=token,snapshot=self.pending[4].hex(),empty=list(plan[8]),retained=details['retained'],others=details['others'],entries=[dict(turn=t,item=m,text=excerpt(details['answers'].get((t,m),txt)),role=r,num=num,phase=details['phases'].get((t,m))) for t,m,txt,r,num in plan[6]])
    if op=='writeArchived':
     pending,self.pending=self.pending,None
     require(pending and pending[0]==q['token'] and pending[1]==x and time.monotonic()-pending[3]<180,'确认已过期')
     guard=directory(self.home,x['id'])/'archive.guard'
     require(guard.read_bytes()==b'TurnKit 062','临时归档未核实')
     plan=prepare(self.home,x,archived=True)
-    require(pending[2]==plan[6] and pending[4]==hashlib.sha256(plan[1]).digest(),'选中的消息已变化')
+    require(pending[2]==plan[6] and pending[5]==plan[9] and pending[4]==hashlib.sha256(plan[1]).digest(),'选中的消息已变化')
     apply(self.home,plan,archived=True)
     return dict(ok=True)
    raise ValueError('请求未知')

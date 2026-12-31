@@ -175,11 +175,11 @@
   "Se quitan los adjuntos. Se conservan originales, copias y citas. El chat se archivará y restaurará brevemente."
  ],
  [
-  "TurnKit 0.6.9 Fix 1 β 已加载 · 仅支持本地会话",
-  "TurnKit 0.6.9 Fix 1 β · Local chats only",
-  "TurnKit 0.6.9 Fix 1 β · ローカルのみ",
-  "TurnKit 0.6.9 Fix 1 β · 로컬 전용",
-  "TurnKit 0.6.9 Fix 1 β · Solo chats locales"
+   "TurnKit 0.6.9 Batch RC6 已加载 · 仅支持本地会话",
+   "TurnKit 0.6.9 Batch RC6 · Local chats only",
+   "TurnKit 0.6.9 Batch RC6 · ローカルのみ",
+   "TurnKit 0.6.9 Batch RC6 · 로컬 전용",
+   "TurnKit 0.6.9 Batch RC6 · Solo chats locales"
  ]
 ].map(row=>[row[0],row]));
  const L=k=>translations.get(k)?.[index]??k;
@@ -259,14 +259,29 @@
    function add(tag,text,parent=dlg){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
    add('strong',title);const body=add('section','');
    const extras=[];
+   const progress=choices?.others.filter(row=>row.phase==='commentary')||[];
+   const canAll=progress.length>0&&lines.length+progress.length<=50;
    if(choices?.others.length){
     const count=choices.others.length;
-    const banner=add('div',index===0?'另有 '+count+' 条相关消息。删除后，其中一条可能显示在原位置。':'There are '+count+' related messages. Another may appear in the same place.');
-    banner.className='tk-more-info';dlg.insertBefore(banner,body)
+    const banner=add('div','');banner.className='tk-more-info';dlg.insertBefore(banner,body);
+    banner.textContent=index===0
+     ?(progress.length?'这些轮次还有 '+progress.length+' 条折叠在“用时”里的助手进度，默认保留。'+(canAll?'勾选下面的选项可一并删除；未选中的最终回复会保留。':'可在下方逐项勾选。'):'这些轮次还有 '+count+' 条未选中的相关消息，默认保留，可在下方逐项勾选。')
+     :(progress.length?'There are '+progress.length+' progress updates inside “time spent” groups. They are kept unless you tick the option below; unselected final replies stay.':'There are '+count+' other related messages. They are kept unless you tick them below.');
    }
    for(const l of lines)add('p',l,body);
    if(choices?.others.length){
     const details=add('details','',body);body.prepend(details);
+    let all;
+    if(canAll){
+      const group=add('label','');dlg.insertBefore(group,body);
+      all=add('input','',group);all.type='checkbox';all.className='tk-all-progress';
+      add('span',index===0?'同时删除这些轮次里折叠在“用时”中的助手进度，共删除 '+(lines.length+progress.length)+' 条；未选的最终回复保留':'Also delete the folded assistant progress in these turns ('+(lines.length+progress.length)+' total); unselected final replies stay',group);
+      all.onchange=()=>{
+       const boxes=extras.filter(([,row])=>row.phase==='commentary');
+       for(const [box] of boxes)box.checked=all.checked;
+       boxes[0][0].onchange()
+      }
+    }
     add('summary',index===0?'查看其他消息 · 默认保留，勾选后一起删除':'Review other messages · Check to include',details);
     for(const row of choices.others){
      const label=add('label','',details);
@@ -274,13 +289,14 @@
      add('span',previewLine(row),label);extras.push([input,row]);
      input.onchange=()=>{
       const total=extras.filter(([c])=>c.checked).length;
+      if(all){const done=extras.filter(([c,row])=>c.checked&&row.phase==='commentary').length;all.checked=done===progress.length;all.indeterminate=done>0&&done<progress.length}
       for(const [c] of extras)c.disabled=!c.checked&&total+lines.length>=50;
-      ok.textContent=total?(index===0?'核对 '+(lines.length+total)+' 条':'Review '+(lines.length+total)):L('确认删除')
+      ok.textContent=total?(index===0?'确认删除 '+(lines.length+total)+' 条':'Delete '+(lines.length+total)):L('确认删除')
      };
      input.disabled=lines.length>=50
     }
    }
-   add('small',note);
+   add('small',note+(extras.length?(index===0?' 勾选的消息一并删除，选空的轮次连同工具记录移除。':' Checked messages and the tool history of emptied turns will be removed.'):''));
    const foot=add('footer','');
    function finish(ok){dlg.close();dlg.remove();resolve(ok)}
    dlg.oncancel=e=>{e.preventDefault();finish(false)};
@@ -341,42 +357,59 @@
   hold();
   return ()=>{if(!stopped){scan();cancelAnimationFrame(frame);expiry=performance.now()+3500;hold()}}
  }
- async function verifyItems(m,id,entries){
+ async function verifyItems(m,id,entries,retained){
   const expected=new Map();
   for(const turnId of new Set(entries.map(e=>e.turn))){
-   const remaining=new Set(),seen=new Set();let cursor=null;
+   const remaining=new Set(),visible=new Set(),seen=new Set();let cursor=null;
    do{
     if(seen.has(cursor))fail('消息分页重复');seen.add(cursor);
     const page=await m.sendRequest('thread/items/list',{threadId:id,turnId,limit:100,cursor});
     for(const row of page.data){
      if(row.turnId!==turnId||!row.item?.id)fail('消息标识不匹配');
-     remaining.add(row.item.id)
+     if(remaining.has(row.item.id))fail('消息分页重复');
+     remaining.add(row.item.id);
+     if(['userMessage','agentMessage'].includes(row.item.type))visible.add(row.item.id)
     }
     cursor=page.nextCursor
    }while(cursor);
    if(!remaining.size||entries.some(e=>e.turn===turnId&&remaining.has(e.item)))fail('请核对删除结果');
-   expected.set(turnId,remaining)
+   const keep=retained[turnId];
+   if(!keep?.length||keep.length!==visible.size||keep.some(key=>!visible.has(key)))fail('保留消息与预览不一致');
+   expected.set(turnId,{keep,deleted:new Set(entries.filter(e=>e.turn===turnId).map(e=>e.item))})
   }
   return expected
  }
- async function reconcile(m,id,expected,empty){
+ async function reconcile(m,id,expected,empty,entries){
+  const removed=new Set(entries.map(e=>JSON.stringify([e.turn,e.item])));
+  function displayed(){
+   for(const el of document.querySelectorAll('[data-completed-response-item][data-response-update-thread]')){
+    const d=el.dataset;
+    if(d.responseUpdateThread!==id||!el.getClientRects().length||el.closest('[hidden],[inert],[aria-hidden="true"]'))continue;
+    if(removed.has(JSON.stringify([d.responseUpdateTurn,d.completedResponseItem])))return true
+   }
+   return false
+  }
   async function stale(){
    let history;
    try{history=await m.getLoadedConversationHistory(id)}catch{}
+   if(displayed())return [[null]];
    if(empty.length&&(!history?.turns||history.turns.some(t=>empty.includes(t.turnId))))return [[null]];
    return [...expected].filter(([turn,want])=>{
     const list=history?.turns?.find(t=>t.turnId===turn)?.items;
     if(!Array.isArray(list))return true;
     const ids=new Set(list.map(it=>it.id??it.itemId??it.item?.id));
-    return ids.size!==want.size||[...want].some(key=>!ids.has(key))
+    return want.keep.some(key=>!ids.has(key))||[...want.deleted].some(key=>ids.has(key))
    })
   }
   async function settled(){
    let left=await stale();
-   for(const delay of [60,120,180]){
-    if(!left.length)break;
+   // A late cache notification can restore the pre-archive view. Require two clean reads.
+   let clean=!left.length;
+   for(const delay of [60,120,180,300]){
     await new Promise(resolve=>setTimeout(resolve,delay));
-    left=await stale()
+    left=await stale();
+    if(!left.length&&clean)return left;
+    clean=!left.length
    }
    return left
   }
@@ -472,26 +505,49 @@
   }
   return ok=>{if(!ok||closed)return stop();until=performance.now()+6000;check()}
  }
+ async function reopenAfterWrite(id){
+  // The archived view is gone. Open the chat again from the home list so it
+  // mounts from the committed records instead of the pre-write React tree.
+  const key='local:'+id,attr='data-app-action-sidebar-thread-',wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  for(const delay of [120,180,300,500,800,1200]){
+   await wait(delay);
+   try{
+    const rows=[...document.querySelectorAll('['+attr+'id]')].filter(r=>!r.closest('[inert],[aria-hidden="true"],[data-sidebar-thread-drag-overlay]')&&r.getClientRects().length>0);
+    const row=rows.find(r=>[id,key].includes(r.getAttribute(attr+'id'))&&(!r.getAttribute(attr+'kind')||r.getAttribute(attr+'kind')==='local'));
+    if(row){row.click();await wait(450);return true}
+   }catch{}
+  }
+  return false
+ }
  async function single(m,x,ids,check,batch,el){
   const id=x.id;
   const base=batch?[...picked.values()]:[x];
-  const request={id,ids,targets:base.map(({turn,user,item,visible})=>item?{turn,user,item}:{turn,user,visible})};
+  const request={id,ids,targets:base.map(({turn,user,item,visible,refs})=>item?{turn,user,item,...(refs?.length?{refs}:{})}:{turn,user,visible})};
   let entries,token,keep,empty,others;
-  for(let step=0;step<2;step++){
-   ({token,entries,empty=[],others=[]}=await ask('preview',request));
+  let retained,snapshot;
+  {
+   ({token,entries,empty=[],others=[],retained,snapshot}=await ask('preview',request));
    keep=ids.filter(t=>!empty.includes(t));
    const notice=entries.some(e=>e.phase==='question')?(index===0?'删除提问和选项。未选中的回答会保留，其中可能引用问题原文。':'Unselected answers remain and may quote the question. '):'';
    const note=empty.length?(index===0?(keep.length?'将移除选空的整轮及其工具记录。':'将清空所有轮次，保留会话和备份。'):(keep.length?'Empty turns and their tool history will be removed. ':'All turns will be cleared. The conversation and backup remain. ')):'';
-   const choices=step===0?{others,extra:[]}:null;
+   const progressOnly=entries.every(e=>e.phase==='commentary')&&others.length>0&&
+    others.every(e=>e.phase==='commentary')&&Object.values(retained||{}).flat().length===others.length;
+   const choices={others,extra:[],progressOnly};
    if(!await confirmHere(L('删除 ')+entries.length+(index===0?' 条消息？':'?'),entries.map(previewLine),notice+note+L('附图随消息移除，原图文件和本地备份保留。将临时归档再恢复一次，其他回复中的引用仍会保留。'),choices))return;
-   if(!choices?.extra.length)break;
-   request.targets.push(...choices.extra.map(({turn,item,role})=>({turn,item,user:role==='user'})))
+   if(choices.extra.length){
+    // Recompute empty turns without asking twice or accepting a changed selection.
+    const approved=[...entries,...choices.extra];
+    request.targets.push(...choices.extra.map(({turn,item,role})=>({turn,item,user:role==='user'})));
+    const final=await ask('preview',request);
+    if(!snapshot||final.snapshot!==snapshot||final.entries.length!==approved.length||
+       final.entries.some((e,k)=>['turn','item','role','text'].some(field=>e[field]!==approved[k][field])))fail('消息已变化，未删除');
+    ({token,entries,empty,others,retained}=final);
+    keep=ids.filter(t=>!empty.includes(t))
+   }
   }
   await check();
   if(JSON.stringify(await list(m,id))!==JSON.stringify(ids))fail('会话已变化');
   const restoreView=remember(id,entries),finishProgress=progress(batch?[...picked.values()]:[x]);
-  let returnChat=()=>{},returnStarted=false;
-  try{returnChat=watchChat(el,id)}catch{}
   let archived=false,edited=false,restored=false,resumed=false,guarded=false,stage='准备';
    const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    async function move(method,want){
@@ -534,12 +590,28 @@
    await ask('restored',request,token);guarded=false;
    stage='重新加载';
    await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true});
-   resumed=true;returnStarted=true;returnChat(true);
-   if(JSON.stringify(await list(m,id))!==JSON.stringify(keep))fail('请重新打开会话核对轮次');
-   const expected=await verifyItems(m,id,entries.filter(e=>!empty.includes(e.turn)));
-   await reconcile(m,id,expected,empty);
+   resumed=true;
+   // Read-only verification retries only. Never replay writeArchived.
+   let expected;
+   for(const delay of [0,100,250,500]){
+    if(delay)await pause(delay);
+    try{
+     if(JSON.stringify(await list(m,id))!==JSON.stringify(keep))fail('请重新打开会话核对轮次');
+     expected=await verifyItems(m,id,entries.filter(e=>!empty.includes(e.turn)),retained);
+     break
+    }catch(err){if(delay===500)throw err}
+   }
+   await reconcile(m,id,expected,empty,entries);
    const count=others.length;
-   show(index===0?'已删除 '+entries.length+' 条。'+(count?'另有 '+count+' 条相关消息保留。':''):'Deleted '+entries.length+'.'+(count?' Other messages kept: '+count+'.':''));
+   if(index===0){
+    const summary='已删除 '+entries.length+' 条。'+(count?'另有 '+count+' 条相关消息保留。':'');
+    show(summary+'正在打开更新后的聊天…');
+    const reopened=await reopenAfterWrite(id);
+    show(summary+(reopened?'已重新打开更新后的聊天，请核对更新后的内容；不要重复删除。':'请点击左侧这个聊天，核对更新后的内容；不要重复删除。'));
+   }else{
+    show('Deleted '+entries.length+'.'+(count?' Other messages kept: '+count+'.':'')+' Reopening this chat to check the updated content; do not delete again.');
+    await reopenAfterWrite(id);
+   }
   }catch(e){
    // A lost archive reply can still mean the file moved. Check the actual state.
    if(guarded&&!archived&&!restored){
@@ -550,7 +622,7 @@
    if(guarded)try{await ask('restored',request,token)}catch{}
    if(restored&&!resumed)try{await m.sendRequest('thread/resume',{threadId:id,excludeTurns:true})}catch{}
    if(edited)fail('已写入本地，请重启 Codex 核对，不要重复删除。');fail('【'+stage+'】'+e.message)
-  }finally{finishProgress();if(!returnStarted)returnChat(restored);restoreView()}
+   }finally{finishProgress();restoreView()}
  }
 
  const style=document.createElement('style');
@@ -571,14 +643,16 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
  const valid=x=>typeof x==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(x);
  function identify(el){
   const d=el.dataset;
-  let id=d.responseUpdateThread,turn=d.responseUpdateTurn,item=d.responseUpdateItem||d.historyMessageId;
+  let id=d.responseUpdateThread,turn=d.responseUpdateTurn,item=d.responseUpdateItem||d.historyMessageId,refs;
   if(d.responseUpdateHost&&d.responseUpdateHost!=='local')return;
   let user=el.hasAttribute('data-local-conversation-user-anchor') || !!el.closest('[data-local-conversation-user-anchor]');
   let fiber=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];
   const child=[fiber?.memoizedProps?.children?.props,fiber?.child?.memoizedProps].find(p=>p?.item?.type==="user-message");
   if(child?.item?.type==='user-message'){
    user=true;id=child.conversationId||child.threadId;turn=valid(child.turnId)?child.turnId:child.responseUpdateTurnId;
-   item=child.item.steeringItemId||child.item.searchItemId||item||child.item.id;
+   const keys=[child.item.steeringItemId,child.item.searchItemId,item,child.item.id,d.historyMessageId];
+   item=keys.find(v=>typeof v==='string'&&v);
+   refs=[...new Set(keys.filter(v=>typeof v==='string'&&v&&v!==item))];
    if(child.hostId&&child.hostId!=='local')return
   }
   for(let n=0;fiber&&n<80;n++,fiber=fiber.return){
@@ -592,6 +666,7 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
   if(valid(id)&&valid(turn)){
    if(!user){
     const refs=[item,d.completedResponseItem,d.historyMessageId,el.closest('[data-history-message-id]')?.dataset.historyMessageId];
+    if(!item)item=refs.find(k=>typeof k==='string'&&/^msg_[a-zA-Z0-9_-]+$/.test(k));
     const keys=[...new Set(refs.filter(v=>typeof v==='string'&&v.startsWith('["request_user_input_async",')))];
     if(keys.length>1)return;
     if(keys.length===1){
@@ -601,7 +676,7 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
     }
    }
    const visible=item?undefined:(el.textContent||'').trim().slice(0,16000);
-   return {id,turn,user,item,visible,key:JSON.stringify([id,turn,user,item,...(item?[]:[visible])])}
+   return {id,turn,user,item,visible,refs,key:JSON.stringify([id,turn,user,item,...(item?[]:[visible])])}
   }
  }
  const fail=t=>{throw Error(t)};
@@ -661,9 +736,10 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
   finally{for(const h of [lease,coord,link?.manager,link])try{h?.[Symbol.dispose]?.()}catch{}busy=false}
  }
  const bars=new Map();
+ const shown=el=>el.isConnected&&el.getClientRects().length>0&&!el.closest('[hidden],[inert],[aria-hidden="true"]');
  function scan(){
   candidates.clear();
-  for(const [el,b] of bars)if(!el.isConnected||!b.isConnected||identify(el)?.key!==b.dataset.tk){b.remove();bars.delete(el)}
+  for(const [el,b] of bars)if(!shown(el)||!b.isConnected||identify(el)?.key!==b.dataset.tk){b.remove();bars.delete(el)}
   const targets=new Set(document.querySelectorAll('[data-history-message-id],[data-response-update-turn],[data-local-conversation-user-anchor],[data-final-response],[data-completed-response-item]'));
   for(const btn of document.querySelectorAll('button[aria-haspopup="menu"]')){
    if(btn.closest('[data-response-update-turn],[data-completed-response-item],[data-final-response],.tk-bar'))continue;
@@ -678,26 +754,39 @@ document.querySelector('.tk-msg')?.remove();const d=document.createElement('div'
    }
   }
   for(const el of targets){
+   if(!shown(el))continue;
    if(bars.has(el)){const current=identify(el);if(current)candidates.add(current.id);continue}
    if(el.closest('.tk-bar')||el.parentElement?.closest('[data-response-update-turn],[data-local-conversation-user-anchor],[data-completed-response-item]'))continue;
    const x=identify(el);if(!x)continue;
+   if(!x.item&&!x.visible)continue;
    candidates.add(x.id);if(!localIds.has(x.id))continue;
    if(el.matches('[data-history-message-id]')&&!x.user&&!el.matches('[data-response-update-turn],[data-completed-response-item],[data-final-response]'))continue;
+   if([...bars].some(([other,bar])=>other!==el&&bar.isConnected&&bar.dataset.tk===x.key&&shown(other)))continue;
    const b=document.createElement('div');b.className='tk-bar';b.dataset.tk=x.key;b.contentEditable='false';b.setAttribute('data-thread-find-skip','');
    if(x.user)b.style.marginLeft='auto';
    function button(name,title,fn){
     const btn=document.createElement('button');btn.type='button';btn.textContent=name;btn.title=title;
-    btn.onclick=e=>{e.stopPropagation();e.preventDefault();if(e.isTrusted&&identify(el)?.key===x.key)fn(btn)};b.append(btn);return btn
+    btn.onclick=e=>{
+     e.stopPropagation();e.preventDefault();if(!e.isTrusted||busy)return;
+     // The desktop can reuse a progress row without replacing its DOM node.
+     // Resolve the displayed item at click time, never the one from the previous render.
+     const live=identify(el);
+     if(!shown(el)||!live||live.id!==x.id||live.turn!==x.turn||live.user!==x.user||!localIds.has(live.id)){
+      scan();return show('消息位置已变化，未执行操作')
+     }
+     if(live.key!==b.dataset.tk)scan();
+     fn(live)
+    };b.append(btn);return btn
    }
-   button(L('↶ 撤回本轮'),L('删除本轮及后续所有轮次'),()=>cut(el,x,false));
-   button(L('删除单条'),L('删除一条本地消息（含附图），保留后续轮次'),()=>cut(el,x,'single'));
-   button(L('✂ 删此后'),L('保留本轮，删除后续整轮'),()=>cut(el,x,true));
-   const multi=button(L('多选'),L('选择若干条，统一删除'),()=>select(x));
+   button(L('↶ 撤回本轮'),L('删除本轮及后续所有轮次'),live=>cut(el,live,false));
+   button(L('删除单条'),L('删除一条本地消息（含附图），保留后续轮次'),live=>cut(el,live,'single'));
+   button(L('✂ 删此后'),L('保留本轮，删除后续整轮'),live=>cut(el,live,true));
+   const multi=button(L('多选'),L('选择若干条，统一删除'),live=>select(live));
    if(picked.has(x.key)){multi.textContent=L('✓ 已选');multi.setAttribute('aria-pressed','true')}
    el.after(b);bars.set(el,b)
   }
  }
  let timer;
- const observer=new MutationObserver(()=>{if(!timer)timer=setTimeout(()=>{timer=null;scan()},180)});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-history-message-id','data-local-conversation-user-anchor','data-response-update-turn']});
- scan();show(L('TurnKit 0.6.9 Fix 1 β 已加载 · 仅支持本地会话'));return 'installed'
+ const observer=new MutationObserver(()=>{if(!timer)timer=setTimeout(()=>{timer=null;scan()},180)});observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-history-message-id','data-local-conversation-user-anchor','data-response-update-turn','data-response-update-thread','data-response-update-item','data-completed-response-item']});
+  scan();show(L('TurnKit 0.6.9 Batch RC6 已加载 · 仅支持本地会话'));return 'installed'
 })()

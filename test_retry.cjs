@@ -2,8 +2,8 @@ const assert=require('node:assert/strict');
 const source=require('fs').readFileSync('turnkit.js','utf8');
 const body=source.slice(source.indexOf('  let archived=false'),source.indexOf('  }finally{finishProgress()'));
 const run=new Function('m','ask','fail',`return (async()=>{
- const index=0,show=()=>{},others=[],id='test',request={},token=1,keep=[],entries=[],empty=[],picked=new Map(),renderTray=()=>{},returnChat=()=>{},list=()=>[],verifyItems=()=>[],reconcile=()=>{};
- let returnStarted=false;
+ const index=0,show=()=>{},others=[],id='test',request={},token=1,keep=[],entries=[],retained={},empty=[],picked=new Map(),renderTray=()=>{},reopenAfterWrite=async()=>true,list=()=>[],verifyItems=()=>[],reconcile=()=>{};
+
  ${body}
  }
 })()`);

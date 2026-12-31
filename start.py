@@ -46,13 +46,24 @@ def main():
   base=Path(__file__).resolve().parent
   assert (base/'turnkit.ico').is_file()
   js=(base/'turnkit.js').read_text(encoding='utf8')
-  assert js.index("move('thread/archive'") < js.index("ask('writeArchived'") < js.index("move('thread/unarchive'") < js.index('returnStarted=true;returnChat(true)')
-  assert '0.6.9 Fix 1 β' in js and 'writeArchived' in single.Editor.request.__code__.co_consts
+  assert js.index("move('thread/archive'") < js.index("ask('writeArchived'") < js.index("move('thread/unarchive'")
+  assert 'returnStarted' not in js and 'reopenAfterWrite' in js and '请点击左侧这个聊天，核对更新后的内容' in js
+  assert '0.6.9 Batch RC6' in js and 'writeArchived' in single.Editor.request.__code__.co_consts
+  assert '折叠在“用时”中的助手进度' in js and '未选的最终回复保留' in js
+  assert any(isinstance(c,tuple) and 'thread_history_projection_state' in c for c in single.apply_locked.__code__.co_consts)
   assert callable(single.no_writer)
   return
  if sys.argv[1:]==['--test-tray']:
   import test_tray
   return
+ # Both portable shortcuts enter here. Keep the handle until this process exits.
+ kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+ create=kernel.CreateMutexW
+ create.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_wchar_p]
+ create.restype=ctypes.c_void_p
+ instance=create(None,False,r'Local\TurnKit.SingleInstance')
+ if not instance:raise ctypes.WinError(ctypes.get_last_error())
+ if ctypes.get_last_error()==183:return  # ERROR_ALREADY_EXISTS
  base=Path(__file__).resolve().parent
  js=(base/'turnkit.js').read_text(encoding='utf-8-sig')
  zh=ctypes.windll.kernel32.GetUserDefaultUILanguage() & 1023 == 4
